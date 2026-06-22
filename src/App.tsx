@@ -141,7 +141,7 @@ export default function App() {
     event?.preventDefault();
     dispatch({
       type: 'startFocus',
-      title: focusForm.title || 'CTDP 主链节点',
+      title: focusForm.title || '这一段',
       taskTypeId: focusForm.taskTypeId,
     });
   }
@@ -170,9 +170,9 @@ export default function App() {
     setPrecedentForm({
       title: state.focusSession?.title
         ? `${state.focusSession.title} 中断`
-        : '未被允许的偏离行为',
+        : '偏离了原来的安排',
       decision: 'violation',
-      notes: '按下必为例处理，清空当前主链。',
+      notes: '按规则处理，清空当前进度。',
     });
     window.location.hash = 'precedent';
   }
@@ -199,7 +199,7 @@ export default function App() {
           <div className="brand-mark">M</div>
           <div>
             <p className="eyebrow">Momentum</p>
-            <strong>CTDP Stage</strong>
+            <strong>今天先做这一段</strong>
           </div>
         </div>
 
@@ -252,7 +252,7 @@ export default function App() {
           <span />
         </div>
 
-        <div className="phase-rail" aria-label="CTDP phase">
+        <div className="phase-rail" aria-label="Current phase">
           {phases.map((item) => (
             <span
               className={`phase-dot${item.key === phase ? ' phase-dot--active' : ''}${
@@ -296,13 +296,13 @@ export default function App() {
           <section className="action-deck" aria-label="Current action">
             <form className="focus-compose" onSubmit={startFocus}>
               <label>
-                节点
+                这一段
                 <input
                   value={focusForm.title}
                   onChange={(event) =>
                     setFocusForm((current) => ({ ...current, title: event.target.value }))
                   }
-                  placeholder="给这次节点一个短标题"
+                  placeholder="给它起个短名字"
                   disabled={Boolean(state.focusSession)}
                 />
               </label>
@@ -328,7 +328,7 @@ export default function App() {
                 disabled={Boolean(state.focusSession)}
               >
                 <Play size={18} strokeWidth={1.8} />
-                {appointmentStatus === 'due' ? '到点开链' : '直接开链'}
+                {appointmentStatus === 'due' ? '开始吧' : '现在开始'}
               </button>
             </form>
 
@@ -349,7 +349,7 @@ export default function App() {
                 onClick={completeFocus}
               >
                 <CheckCircle2 size={18} strokeWidth={1.8} />
-                完成节点
+                完成这一段
               </button>
               <button
                 className="danger-link"
@@ -358,7 +358,7 @@ export default function App() {
                 onClick={prepareViolation}
               >
                 <AlertTriangle size={17} strokeWidth={1.8} />
-                违规判定
+                处理偏离
               </button>
             </div>
           </section>
@@ -366,10 +366,10 @@ export default function App() {
       </section>
 
       <section className="signal-row" aria-label="Protocol summary">
-        <Metric label="当前主链" value={state.mainChain.currentStreak} icon={Flame} />
+        <Metric label="当前连续" value={state.mainChain.currentStreak} icon={Flame} />
         <Metric label="历史最佳" value={state.mainChain.bestStreak} icon={Flag} />
-        <Metric label="折算节点" value={completionTotal} icon={Layers3} />
-        <Metric label="判例" value={state.precedents.length} icon={Scale} />
+        <Metric label="累计进度" value={completionTotal} icon={Layers3} />
+        <Metric label="规则" value={state.precedents.length} icon={Scale} />
       </section>
 
       <section className="drawer-stack">
@@ -377,12 +377,12 @@ export default function App() {
           <summary>
             <span>
               <Layers3 size={18} strokeWidth={1.8} />
-              链条层级
+              进度
             </span>
             <small>#{state.mainChain.counts.small} / ##{state.mainChain.counts.medium} / ###{state.mainChain.counts.large}</small>
           </summary>
           <div className="drawer-content">
-            <div className="chain-path" aria-label="主链路径">
+            <div className="chain-path" aria-label="Progress path">
               {Array.from({ length: 21 }).map((_, index) => {
                 const filled = index < Math.min(21, state.mainChain.currentStreak);
                 const active = index === Math.min(20, state.mainChain.currentStreak);
@@ -408,9 +408,9 @@ export default function App() {
           <summary>
             <span>
               <Scale size={18} strokeWidth={1.8} />
-              判例法
+              规则
             </span>
-            <small>{allowedCount} 允许 / {violationCount} 清链</small>
+            <small>{allowedCount} 条允许 / {violationCount} 条清空</small>
           </summary>
           <div className="drawer-content two-column">
             <form className="precedent-form" onSubmit={submitPrecedent}>
@@ -442,23 +442,23 @@ export default function App() {
                     setPrecedentForm((current) => ({ ...current, decision: 'violation' }))
                   }
                 >
-                  清空主链
+                  清空进度
                 </button>
               </div>
               <label>
-                判例备注
+                备注
                 <textarea
                   value={precedentForm.notes}
                   onChange={(event) =>
                     setPrecedentForm((current) => ({ ...current, notes: event.target.value }))
                   }
-                  placeholder="写清楚边界，避免下次重新谈判"
+                  placeholder="写清楚边界，下次照着做"
                   rows={3}
                 />
               </label>
               <button className="primary-button wide" type="submit">
                 <Scale size={17} strokeWidth={1.8} />
-                固化判例
+                保存这条规则
               </button>
             </form>
 
@@ -467,13 +467,13 @@ export default function App() {
                 {state.precedents.slice(0, 5).map((rule) => (
                   <div className={`rule rule--${rule.decision}`} key={rule.id}>
                     <strong>{rule.title}</strong>
-                    <span>{rule.decision === 'allowed' ? '永久允许' : '违规清链'}</span>
+                    <span>{rule.decision === 'allowed' ? '以后允许' : '以后清空'}</span>
                     {rule.notes ? <p>{rule.notes}</p> : null}
                   </div>
                 ))}
               </div>
             ) : (
-              <EmptyState title="还没有判例" text="第一次模糊行为出现时，把它固化成规则。" />
+              <EmptyState title="还没有规则" text="遇到模糊的事，再把边界写下来。" />
             )}
           </div>
         </details>
@@ -482,9 +482,9 @@ export default function App() {
           <summary>
             <span>
               <BookOpen size={18} strokeWidth={1.8} />
-              历史与备份
+              记录和备份
             </span>
-            <small>{latestEvents.length ? '最近记录' : '暂无事件'}</small>
+            <small>{latestEvents.length ? '最近几次' : '还没有记录'}</small>
           </summary>
           <div className="drawer-content two-column">
             {latestEvents.length ? (
@@ -500,14 +500,14 @@ export default function App() {
                 ))}
               </ol>
             ) : (
-              <EmptyState title="事件流为空" text="完成设置、预约、专注和判例后，这里会形成可复盘记录。" />
+              <EmptyState title="还没有记录" text="开始之后，这里会安静地记下来。" />
             )}
 
             <div className="data-note">
               <Database size={20} strokeWidth={1.8} />
               <div>
-                <strong>本地数据</strong>
-                <p>所有记录只保存在当前浏览器。换设备或清理浏览器前，请先导出 JSON。</p>
+                <strong>本机保存</strong>
+                <p>记录只在这个浏览器里。换设备之前，先导出一份。</p>
               </div>
               <div className="data-actions">
                 <button className="quiet-button" type="button" onClick={() => downloadState(state)}>
@@ -543,7 +543,7 @@ function SetupPanel({
   return (
     <form className="setup-panel" onSubmit={onSubmit}>
       <label>
-        神圣座位提示
+        起点
         <input
           value={setupForm.sacredSeat}
           onChange={(event) =>
@@ -586,7 +586,7 @@ function SetupPanel({
       </label>
       <button className="primary-button" type="submit">
         <Settings2 size={17} strokeWidth={1.8} />
-        启用协议
+        保存设置
       </button>
     </form>
   );
@@ -653,66 +653,66 @@ function getStageCopy(
 ) {
   if (phase === 'setup') {
     return {
-      kicker: 'First ritual',
-      title: '先把启动动作固定下来',
-      description: '只设置三个参数：神圣座位、专注时长、预约延迟。后面的流程会自动围绕它们运行。',
-      timerLabel: '默认节点',
+      kicker: '设置',
+      title: '先定下来',
+      description: '以后就按这个来。',
+      timerLabel: '一段时间',
       time: formatRemainingTime(state.settings.defaultFocusMinutes * 60_000),
-      caption: '启用后进入今日舞台',
+      caption: '保存后开始',
     };
   }
 
   if (phase === 'scheduled') {
     return {
-      kicker: 'Auxiliary chain',
-      title: '预约已经发出，先不要重新谈判',
-      description: '到点前只需要保持可进入状态。辅助链的作用是把启动压力变成一个具体时刻。',
-      timerLabel: '距离开链',
+      kicker: '预约',
+      title: '已经约好了',
+      description: '到点就坐下，不再重新想一遍。',
+      timerLabel: '还剩',
       time: appointmentRemaining,
-      caption: '到点后启动主链',
+      caption: '到点后开始',
     };
   }
 
   if (phase === 'due') {
     return {
-      kicker: 'Moment of truth',
-      title: '到点了，现在进神圣座位',
-      description: '这一步不再讨论愿不愿意，只执行：坐下、开灯、启动主链节点。',
-      timerLabel: '预约到点',
+      kicker: '到点',
+      title: '时间到了',
+      description: '开始吧。',
+      timerLabel: '到点',
       time: '00:00',
-      caption: '现在开链',
+      caption: '现在开始',
     };
   }
 
   if (phase === 'focus') {
     return {
-      kicker: 'Main chain active',
-      title: state.focusSession?.title || '主链节点执行中',
-      description: '保持在神圣座位内。完成就进链；偏离就进入判例法，不临时谈判。',
-      timerLabel: '剩余时间',
+      kicker: '进行中',
+      title: state.focusSession?.title || '先做完这一段',
+      description: '完成就记上；偏了就按规则处理。',
+      timerLabel: '还剩',
       time: focusRemaining,
-      caption: `第 ${state.mainChain.currentStreak + 1} 个节点`,
+      caption: `第 ${state.mainChain.currentStreak + 1} 段`,
     };
   }
 
   if (phase === 'review') {
     return {
-      kicker: 'Ready again',
-      title: '上一轮已经记录，下一轮只要开链',
-      description: '历史和判例都收在下方。现在的首要选择只有两个：直接开始，或预约 15 分钟后开始。',
-      timerLabel: '默认节点',
+      kicker: '已记录',
+      title: '已经记下来了',
+      description: '下一次继续。',
+      timerLabel: '一段时间',
       time: focusRemaining,
-      caption: `${state.mainChain.currentStreak} 连续节点`,
+      caption: `${state.mainChain.currentStreak} 段连续`,
     };
   }
 
   return {
-    kicker: 'Idle stage',
-    title: '现在只需要选一个启动方式',
-    description: '直接开链适合阻力低的时候；预约链适合先把压力放到 15 分钟后的明确时刻。',
-    timerLabel: '默认节点',
+    kicker: '待开始',
+    title: '现在可以开始',
+    description: '也可以约一个马上会到的时间。',
+    timerLabel: '一段时间',
     time: focusRemaining,
-    caption: '等待开链',
+    caption: '等你开始',
   };
 }
 
