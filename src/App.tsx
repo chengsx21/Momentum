@@ -1,5 +1,4 @@
 import {
-  Activity,
   AlertTriangle,
   BookOpen,
   CalendarClock,
@@ -54,12 +53,15 @@ type PrecedentForm = {
   notes: string;
 };
 
-const navItems = [
-  { label: '今日驾驶舱', icon: Activity },
-  { label: '主链协议', icon: Flame },
-  { label: '预约链', icon: CalendarClock },
-  { label: '判例法', icon: Scale },
-  { label: '历史', icon: BookOpen },
+type PhaseKey = 'setup' | 'idle' | 'scheduled' | 'due' | 'focus' | 'review';
+
+const phases: Array<{ key: PhaseKey; label: string }> = [
+  { key: 'setup', label: '设定' },
+  { key: 'idle', label: '候场' },
+  { key: 'scheduled', label: '预约' },
+  { key: 'due', label: '到点' },
+  { key: 'focus', label: '执行' },
+  { key: 'review', label: '复盘' },
 ];
 
 function reducer(state: MomentumState, action: Parameters<typeof ctdpReducer>[1]) {
@@ -112,15 +114,18 @@ export default function App() {
     state.mainChain.counts.large * state.settings.rollupRatio * state.settings.rollupRatio;
   const allowedCount = state.precedents.filter((rule) => rule.decision === 'allowed').length;
   const violationCount = state.precedents.length - allowedCount;
-  const latestEvents = state.events.slice(0, 7);
+  const latestEvents = state.events.slice(0, 6);
 
-  const statusLabel = useMemo(() => {
-    if (!state.settings.setupComplete) return '等待配置';
-    if (state.focusSession) return '专注中';
-    if (appointmentStatus === 'due') return '预约到点';
-    if (appointmentStatus === 'scheduled') return '预约链运行';
-    return '可启动';
-  }, [appointmentStatus, state.focusSession, state.settings.setupComplete]);
+  const phase = useMemo<PhaseKey>(() => {
+    if (!state.settings.setupComplete) return 'setup';
+    if (state.focusSession) return 'focus';
+    if (appointmentStatus === 'due') return 'due';
+    if (appointmentStatus === 'scheduled') return 'scheduled';
+    if (state.events.length > 0) return 'review';
+    return 'idle';
+  }, [appointmentStatus, state.events.length, state.focusSession, state.settings.setupComplete]);
+
+  const stage = getStageCopy(phase, state, appointmentRemaining, focusRemaining);
 
   function handleSetup(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -132,8 +137,8 @@ export default function App() {
     });
   }
 
-  function startFocus(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  function startFocus(event?: FormEvent<HTMLFormElement>) {
+    event?.preventDefault();
     dispatch({
       type: 'startFocus',
       title: focusForm.title || 'CTDP 主链节点',
@@ -169,7 +174,7 @@ export default function App() {
       decision: 'violation',
       notes: '按下必为例处理，清空当前主链。',
     });
-    window.location.hash = 'precedents';
+    window.location.hash = 'precedent';
   }
 
   async function handleImport(event: ChangeEvent<HTMLInputElement>) {
@@ -189,44 +194,45 @@ export default function App() {
 
   return (
     <main className="app-shell">
-      <aside className="side-rail" aria-label="Momentum navigation">
-        <div className="brand-lockup">
+      <header className="command-bar">
+        <div className="brand-lockup" aria-label="Momentum">
           <div className="brand-mark">M</div>
           <div>
             <p className="eyebrow">Momentum</p>
-            <strong>CTDP Console</strong>
+            <strong>CTDP Stage</strong>
           </div>
         </div>
 
-        <nav className="nav-stack">
-          {navItems.map((item) => (
-            <a href={`#${item.label}`} className="nav-item" key={item.label}>
-              <item.icon size={18} strokeWidth={1.8} />
-              <span>{item.label}</span>
-            </a>
-          ))}
-        </nav>
-
-        <section className="rail-card">
-          <div className="rail-card__header">
-            <Database size={18} strokeWidth={1.8} />
-            <span>本地数据</span>
-          </div>
-          <p>数据只保存在当前浏览器。定期导出 JSON，换设备前先备份。</p>
-          <div className="rail-actions">
-            <button className="icon-button" type="button" onClick={() => downloadState(state)}>
-              <Download size={16} strokeWidth={1.8} />
-              导出
-            </button>
-            <button
-              className="icon-button secondary"
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-            >
-              <Upload size={16} strokeWidth={1.8} />
-              导入
-            </button>
-          </div>
+        <div className="command-actions">
+          <button className="quiet-button" type="button" onClick={() => downloadState(state)}>
+            <Download size={16} strokeWidth={1.8} />
+            备份
+          </button>
+          <button
+            className="quiet-button"
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+          >
+            <Upload size={16} strokeWidth={1.8} />
+            恢复
+          </button>
+          <button
+            className="theme-toggle"
+            type="button"
+            aria-label="切换主题"
+            onClick={() =>
+              dispatch({
+                type: 'setTheme',
+                theme: state.settings.theme === 'light' ? 'dark' : 'light',
+              })
+            }
+          >
+            {state.settings.theme === 'light' ? (
+              <Moon size={18} strokeWidth={1.8} />
+            ) : (
+              <Sun size={18} strokeWidth={1.8} />
+            )}
+          </button>
           <input
             ref={fileInputRef}
             className="sr-only"
@@ -234,40 +240,51 @@ export default function App() {
             accept="application/json"
             onChange={handleImport}
           />
-          {importError ? <p className="form-error">{importError}</p> : null}
-        </section>
-      </aside>
+        </div>
+      </header>
 
-      <section className="workspace">
-        <header className="top-bar">
-          <div>
-            <p className="eyebrow">今日协议状态</p>
-            <h1>让承诺进入可执行轨道</h1>
-          </div>
-          <div className="top-actions">
-            <span className={`status-pill status-pill--${state.settings.theme}`}>
-              <Circle size={10} fill="currentColor" />
-              {statusLabel}
-            </span>
-            <button
-              className="theme-toggle"
-              type="button"
-              aria-label="切换主题"
-              onClick={() =>
-                dispatch({
-                  type: 'setTheme',
-                  theme: state.settings.theme === 'light' ? 'dark' : 'light',
-                })
-              }
+      {importError ? <p className="form-error top-error">{importError}</p> : null}
+
+      <section className={`stage stage--${phase}`}>
+        <div className="stage-orbit" aria-hidden="true">
+          <span />
+          <span />
+          <span />
+        </div>
+
+        <div className="phase-rail" aria-label="CTDP phase">
+          {phases.map((item) => (
+            <span
+              className={`phase-dot${item.key === phase ? ' phase-dot--active' : ''}${
+                phaseReached(item.key, phase) ? ' phase-dot--reached' : ''
+              }`}
+              key={item.key}
             >
-              {state.settings.theme === 'light' ? (
-                <Moon size={18} strokeWidth={1.8} />
-              ) : (
-                <Sun size={18} strokeWidth={1.8} />
-              )}
-            </button>
+              {item.label}
+            </span>
+          ))}
+        </div>
+
+        <div className="stage-main">
+          <div className="stage-copy">
+            <p className="eyebrow">{stage.kicker}</p>
+            <h1>{stage.title}</h1>
+            <p>{stage.description}</p>
           </div>
-        </header>
+
+          <div className="timer-vessel">
+            <span className="timer-kicker">{stage.timerLabel}</span>
+            <strong>{stage.time}</strong>
+            <span className="timer-caption">{stage.caption}</span>
+          </div>
+        </div>
+
+        {state.settings.setupComplete ? (
+          <div className="ritual-strip">
+            <ShieldCheck size={18} strokeWidth={1.8} />
+            <span>{state.settings.sacredSeat}</span>
+          </div>
+        ) : null}
 
         {!state.settings.setupComplete ? (
           <SetupPanel
@@ -275,117 +292,22 @@ export default function App() {
             setSetupForm={setSetupForm}
             onSubmit={handleSetup}
           />
-        ) : null}
-
-        <section className="dashboard-grid" id="今日驾驶舱">
-          <article className="panel hero-panel">
-            <div className="panel-heading">
-              <div>
-                <p className="eyebrow">Main Chain</p>
-                <h2>主链节点 #{state.mainChain.currentStreak + 1}</h2>
-              </div>
-              <Flame size={22} strokeWidth={1.8} />
-            </div>
-
-            <div className="chain-meter" aria-label="主链进度">
-              {Array.from({ length: 18 }).map((_, index) => {
-                const filled = index < Math.min(18, state.mainChain.currentStreak);
-                const active = index === Math.min(17, state.mainChain.currentStreak);
-                return (
-                  <span
-                    className={`chain-cell${filled ? ' chain-cell--filled' : ''}${
-                      active ? ' chain-cell--active' : ''
-                    }`}
-                    key={index}
-                  />
-                );
-              })}
-            </div>
-
-            <div className="streak-row">
-              <div>
-                <span className="metric-value">{state.mainChain.currentStreak}</span>
-                <span className="metric-label">当前连续节点</span>
-              </div>
-              <div>
-                <span className="metric-value">{state.mainChain.bestStreak}</span>
-                <span className="metric-label">历史最佳</span>
-              </div>
-              <div>
-                <span className="metric-value">{state.mainChain.brokenCount}</span>
-                <span className="metric-label">清链次数</span>
-              </div>
-            </div>
-
-            <div className="sacred-seat">
-              <ShieldCheck size={18} strokeWidth={1.8} />
-              <span>{state.settings.sacredSeat || '尚未配置神圣座位'}</span>
-            </div>
-          </article>
-
-          <article className={`panel timer-panel timer-panel--${appointmentStatus}`} id="预约链">
-            <div className="panel-heading">
-              <div>
-                <p className="eyebrow">Auxiliary Chain</p>
-                <h2>15 分钟预约链</h2>
-              </div>
-              <CalendarClock size={22} strokeWidth={1.8} />
-            </div>
-
-            <div className="timer-display">{appointmentRemaining}</div>
-            <p className="panel-copy">
-              {appointmentStatus === 'due'
-                ? '预约已经到点。现在进入神圣座位，启动主链节点。'
-                : appointmentStatus === 'scheduled'
-                  ? '预约链正在运行。到点后必须给出启动或判例决定。'
-                  : '用辅助链把启动压力推迟到一个明确时间点。'}
-            </p>
-            <div className="button-row">
-              <button
-                className="primary-button"
-                type="button"
-                onClick={() => dispatch({ type: 'scheduleAppointment' })}
-              >
-                <CalendarClock size={17} strokeWidth={1.8} />
-                预约开始
-              </button>
-              <button
-                className="ghost-button"
-                type="button"
-                disabled={!state.appointment}
-                onClick={() => dispatch({ type: 'missAppointment' })}
-              >
-                <AlertTriangle size={17} strokeWidth={1.8} />
-                记为漏约
-              </button>
-            </div>
-          </article>
-
-          <article className="panel focus-panel">
-            <div className="panel-heading">
-              <div>
-                <p className="eyebrow">Focus Node</p>
-                <h2>{state.focusSession ? state.focusSession.title : '启动一个节点'}</h2>
-              </div>
-              <Flag size={22} strokeWidth={1.8} />
-            </div>
-
-            <div className="focus-time">{focusRemaining}</div>
-
-            <form className="focus-form" onSubmit={startFocus}>
+        ) : (
+          <section className="action-deck" aria-label="Current action">
+            <form className="focus-compose" onSubmit={startFocus}>
               <label>
-                节点标题
+                节点
                 <input
                   value={focusForm.title}
                   onChange={(event) =>
                     setFocusForm((current) => ({ ...current, title: event.target.value }))
                   }
-                  placeholder="例如：阅读论文第三节"
+                  placeholder="给这次节点一个短标题"
                   disabled={Boolean(state.focusSession)}
                 />
               </label>
               <label>
-                任务兵种
+                类型
                 <select
                   value={focusForm.taskTypeId}
                   onChange={(event) =>
@@ -400,63 +322,97 @@ export default function App() {
                   ))}
                 </select>
               </label>
-
-              <div className="button-row">
-                <button className="primary-button" type="submit" disabled={Boolean(state.focusSession)}>
-                  <Play size={17} strokeWidth={1.8} />
-                  开始专注
-                </button>
-                <button
-                  className="success-button"
-                  type="button"
-                  disabled={!state.focusSession}
-                  onClick={completeFocus}
-                >
-                  <CheckCircle2 size={17} strokeWidth={1.8} />
-                  完成节点
-                </button>
-                <button
-                  className="danger-button"
-                  type="button"
-                  disabled={!state.focusSession && state.mainChain.currentStreak === 0}
-                  onClick={prepareViolation}
-                >
-                  <AlertTriangle size={17} strokeWidth={1.8} />
-                  违规判定
-                </button>
-              </div>
+              <button
+                className="primary-button"
+                type="submit"
+                disabled={Boolean(state.focusSession)}
+              >
+                <Play size={18} strokeWidth={1.8} />
+                {appointmentStatus === 'due' ? '到点开链' : '直接开链'}
+              </button>
             </form>
-          </article>
 
-          <article className="panel hierarchy-panel" id="主链协议">
-            <div className="panel-heading">
-              <div>
-                <p className="eyebrow">Hierarchy</p>
-                <h2>层级任务链</h2>
-              </div>
-              <Layers3 size={22} strokeWidth={1.8} />
+            <div className="stage-actions">
+              <button
+                className="soft-button"
+                type="button"
+                disabled={Boolean(state.focusSession)}
+                onClick={() => dispatch({ type: 'scheduleAppointment' })}
+              >
+                <CalendarClock size={18} strokeWidth={1.8} />
+                15 分钟后开始
+              </button>
+              <button
+                className="primary-button"
+                type="button"
+                disabled={!state.focusSession}
+                onClick={completeFocus}
+              >
+                <CheckCircle2 size={18} strokeWidth={1.8} />
+                完成节点
+              </button>
+              <button
+                className="danger-link"
+                type="button"
+                disabled={!state.focusSession && state.mainChain.currentStreak === 0}
+                onClick={prepareViolation}
+              >
+                <AlertTriangle size={17} strokeWidth={1.8} />
+                违规判定
+              </button>
+            </div>
+          </section>
+        )}
+      </section>
+
+      <section className="signal-row" aria-label="Protocol summary">
+        <Metric label="当前主链" value={state.mainChain.currentStreak} icon={Flame} />
+        <Metric label="历史最佳" value={state.mainChain.bestStreak} icon={Flag} />
+        <Metric label="折算节点" value={completionTotal} icon={Layers3} />
+        <Metric label="判例" value={state.precedents.length} icon={Scale} />
+      </section>
+
+      <section className="drawer-stack">
+        <details className="drawer" open>
+          <summary>
+            <span>
+              <Layers3 size={18} strokeWidth={1.8} />
+              链条层级
+            </span>
+            <small>#{state.mainChain.counts.small} / ##{state.mainChain.counts.medium} / ###{state.mainChain.counts.large}</small>
+          </summary>
+          <div className="drawer-content">
+            <div className="chain-path" aria-label="主链路径">
+              {Array.from({ length: 21 }).map((_, index) => {
+                const filled = index < Math.min(21, state.mainChain.currentStreak);
+                const active = index === Math.min(20, state.mainChain.currentStreak);
+                return (
+                  <span
+                    className={`path-node${filled ? ' path-node--filled' : ''}${
+                      active ? ' path-node--active' : ''
+                    }`}
+                    key={index}
+                  />
+                );
+              })}
             </div>
             <div className="tier-stack">
               <Tier label="#" value={state.mainChain.counts.small} max={state.settings.rollupRatio} />
               <Tier label="##" value={state.mainChain.counts.medium} max={state.settings.rollupRatio} />
               <Tier label="###" value={state.mainChain.counts.large} max={9} />
             </div>
-            <p className="panel-copy">
-              已折算 {completionTotal} 个基础节点。每 {state.settings.rollupRatio} 个低阶节点自动合成一个高阶节点。
-            </p>
-          </article>
-        </section>
+          </div>
+        </details>
 
-        <section className="lower-grid">
-          <article className="panel precedent-panel" id="判例法">
-            <div className="panel-heading">
-              <div>
-                <p className="eyebrow">Case Law</p>
-                <h2>下必为例</h2>
-              </div>
-              <Scale size={22} strokeWidth={1.8} />
-            </div>
-
+        <details className="drawer" id="precedent">
+          <summary>
+            <span>
+              <Scale size={18} strokeWidth={1.8} />
+              判例法
+            </span>
+            <small>{allowedCount} 允许 / {violationCount} 清链</small>
+          </summary>
+          <div className="drawer-content two-column">
             <form className="precedent-form" onSubmit={submitPrecedent}>
               <label>
                 行为标签
@@ -505,20 +461,7 @@ export default function App() {
                 固化判例
               </button>
             </form>
-          </article>
 
-          <article className="panel rule-list">
-            <div className="panel-heading">
-              <div>
-                <p className="eyebrow">Rules</p>
-                <h2>当前判例库</h2>
-              </div>
-              <span className="count-badge">{state.precedents.length}</span>
-            </div>
-            <div className="rule-summary">
-              <span>{allowedCount} 允许</span>
-              <span>{violationCount} 清链</span>
-            </div>
             {state.precedents.length ? (
               <div className="rules">
                 {state.precedents.slice(0, 5).map((rule) => (
@@ -532,16 +475,18 @@ export default function App() {
             ) : (
               <EmptyState title="还没有判例" text="第一次模糊行为出现时，把它固化成规则。" />
             )}
-          </article>
+          </div>
+        </details>
 
-          <article className="panel history-panel" id="历史">
-            <div className="panel-heading">
-              <div>
-                <p className="eyebrow">History</p>
-                <h2>事件流</h2>
-              </div>
-              <BookOpen size={22} strokeWidth={1.8} />
-            </div>
+        <details className="drawer">
+          <summary>
+            <span>
+              <BookOpen size={18} strokeWidth={1.8} />
+              历史与备份
+            </span>
+            <small>{latestEvents.length ? '最近记录' : '暂无事件'}</small>
+          </summary>
+          <div className="drawer-content two-column">
             {latestEvents.length ? (
               <ol className="event-list">
                 {latestEvents.map((entry) => (
@@ -557,8 +502,30 @@ export default function App() {
             ) : (
               <EmptyState title="事件流为空" text="完成设置、预约、专注和判例后，这里会形成可复盘记录。" />
             )}
-          </article>
-        </section>
+
+            <div className="data-note">
+              <Database size={20} strokeWidth={1.8} />
+              <div>
+                <strong>本地数据</strong>
+                <p>所有记录只保存在当前浏览器。换设备或清理浏览器前，请先导出 JSON。</p>
+              </div>
+              <div className="data-actions">
+                <button className="quiet-button" type="button" onClick={() => downloadState(state)}>
+                  <Download size={16} strokeWidth={1.8} />
+                  导出 JSON
+                </button>
+                <button
+                  className="quiet-button"
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <Upload size={16} strokeWidth={1.8} />
+                  导入 JSON
+                </button>
+              </div>
+            </div>
+          </div>
+        </details>
       </section>
     </main>
   );
@@ -574,63 +541,72 @@ function SetupPanel({
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 }) {
   return (
-    <section className="setup-panel">
-      <div>
-        <p className="eyebrow">First Launch</p>
-        <h2>先定义你的神圣座位</h2>
-        <p>
-          CTDP 的关键不是热血启动，而是把启动动作压缩成一个可重复环境。这里的配置会成为每天的第一条提示。
-        </p>
-      </div>
-      <form className="setup-form" onSubmit={onSubmit}>
-        <label>
-          神圣座位提示
-          <input
-            value={setupForm.sacredSeat}
-            onChange={(event) =>
-              setSetupForm((current) => ({ ...current, sacredSeat: event.target.value }))
-            }
-            required
-          />
-        </label>
-        <label>
-          默认专注分钟
-          <input
-            type="number"
-            min={1}
-            max={240}
-            value={setupForm.defaultFocusMinutes}
-            onChange={(event) =>
-              setSetupForm((current) => ({
-                ...current,
-                defaultFocusMinutes: Number(event.target.value),
-              }))
-            }
-            required
-          />
-        </label>
-        <label>
-          预约延迟分钟
-          <input
-            type="number"
-            min={1}
-            max={60}
-            value={setupForm.appointmentDelayMinutes}
-            onChange={(event) =>
-              setSetupForm((current) => ({
-                ...current,
-                appointmentDelayMinutes: Number(event.target.value),
-              }))
-            }
-            required
-          />
-        </label>
-        <button className="primary-button" type="submit">
-          <Settings2 size={17} strokeWidth={1.8} />
-          启用协议
-        </button>
-      </form>
-    </section>
+    <form className="setup-panel" onSubmit={onSubmit}>
+      <label>
+        神圣座位提示
+        <input
+          value={setupForm.sacredSeat}
+          onChange={(event) =>
+            setSetupForm((current) => ({ ...current, sacredSeat: event.target.value }))
+          }
+          required
+        />
+      </label>
+      <label>
+        专注分钟
+        <input
+          type="number"
+          min={1}
+          max={240}
+          value={setupForm.defaultFocusMinutes}
+          onChange={(event) =>
+            setSetupForm((current) => ({
+              ...current,
+              defaultFocusMinutes: Number(event.target.value),
+            }))
+          }
+          required
+        />
+      </label>
+      <label>
+        预约分钟
+        <input
+          type="number"
+          min={1}
+          max={60}
+          value={setupForm.appointmentDelayMinutes}
+          onChange={(event) =>
+            setSetupForm((current) => ({
+              ...current,
+              appointmentDelayMinutes: Number(event.target.value),
+            }))
+          }
+          required
+        />
+      </label>
+      <button className="primary-button" type="submit">
+        <Settings2 size={17} strokeWidth={1.8} />
+        启用协议
+      </button>
+    </form>
+  );
+}
+
+function Metric({
+  label,
+  value,
+  icon: Icon,
+}: {
+  label: string;
+  value: number;
+  icon: typeof Flame;
+}) {
+  return (
+    <article className="metric-card">
+      <Icon size={17} strokeWidth={1.8} />
+      <span>{label}</span>
+      <strong>{value}</strong>
+    </article>
   );
 }
 
@@ -667,6 +643,82 @@ function EventIcon({ event }: { event: MomentumEvent }) {
   if (event.type === 'appointmentScheduled') return <CalendarClock size={17} strokeWidth={1.8} />;
   if (event.type === 'precedentDecided') return <Scale size={17} strokeWidth={1.8} />;
   return <Flag size={17} strokeWidth={1.8} />;
+}
+
+function getStageCopy(
+  phase: PhaseKey,
+  state: MomentumState,
+  appointmentRemaining: string,
+  focusRemaining: string,
+) {
+  if (phase === 'setup') {
+    return {
+      kicker: 'First ritual',
+      title: '先把启动动作固定下来',
+      description: '只设置三个参数：神圣座位、专注时长、预约延迟。后面的流程会自动围绕它们运行。',
+      timerLabel: '默认节点',
+      time: formatRemainingTime(state.settings.defaultFocusMinutes * 60_000),
+      caption: '启用后进入今日舞台',
+    };
+  }
+
+  if (phase === 'scheduled') {
+    return {
+      kicker: 'Auxiliary chain',
+      title: '预约已经发出，先不要重新谈判',
+      description: '到点前只需要保持可进入状态。辅助链的作用是把启动压力变成一个具体时刻。',
+      timerLabel: '距离开链',
+      time: appointmentRemaining,
+      caption: '到点后启动主链',
+    };
+  }
+
+  if (phase === 'due') {
+    return {
+      kicker: 'Moment of truth',
+      title: '到点了，现在进神圣座位',
+      description: '这一步不再讨论愿不愿意，只执行：坐下、开灯、启动主链节点。',
+      timerLabel: '预约到点',
+      time: '00:00',
+      caption: '现在开链',
+    };
+  }
+
+  if (phase === 'focus') {
+    return {
+      kicker: 'Main chain active',
+      title: state.focusSession?.title || '主链节点执行中',
+      description: '保持在神圣座位内。完成就进链；偏离就进入判例法，不临时谈判。',
+      timerLabel: '剩余时间',
+      time: focusRemaining,
+      caption: `第 ${state.mainChain.currentStreak + 1} 个节点`,
+    };
+  }
+
+  if (phase === 'review') {
+    return {
+      kicker: 'Ready again',
+      title: '上一轮已经记录，下一轮只要开链',
+      description: '历史和判例都收在下方。现在的首要选择只有两个：直接开始，或预约 15 分钟后开始。',
+      timerLabel: '默认节点',
+      time: focusRemaining,
+      caption: `${state.mainChain.currentStreak} 连续节点`,
+    };
+  }
+
+  return {
+    kicker: 'Idle stage',
+    title: '现在只需要选一个启动方式',
+    description: '直接开链适合阻力低的时候；预约链适合先把压力放到 15 分钟后的明确时刻。',
+    timerLabel: '默认节点',
+    time: focusRemaining,
+    caption: '等待开链',
+  };
+}
+
+function phaseReached(item: PhaseKey, current: PhaseKey) {
+  const order: PhaseKey[] = ['setup', 'idle', 'scheduled', 'due', 'focus', 'review'];
+  return order.indexOf(item) <= order.indexOf(current);
 }
 
 function formatDateTime(timestamp: number) {
