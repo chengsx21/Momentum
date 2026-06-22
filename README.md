@@ -25,9 +25,10 @@ Momentum has no backend. Data is stored in the current browser's `localStorage`.
 This repo includes `.github/workflows/deploy.yml`. To publish:
 
 1. Push the repository to GitHub.
-2. Open the repository settings.
-3. Go to **Pages**.
-4. Set **Build and deployment** to **GitHub Actions**.
-5. Push to `main` or run the workflow manually.
+2. Open `Settings` -> `Pages` in the GitHub repository.
+3. Under `Build and deployment`, set `Source` to `GitHub Actions`.
+4. Push to `main` or run `Deploy GitHub Pages` manually from the `Actions` tab.
 
 The Vite base path is derived from `GITHUB_REPOSITORY`, so project pages like `https://USER.github.io/Momentum/` work after deployment.
+
+If the workflow fails at `Configure Pages` with `Get Pages site failed` / `Not Found`, Pages has not been enabled for the repository yet. Complete steps 2-3 above once, then rerun the workflow. The Node 20 deprecation message is an action-runtime warning; the workflow uses Node 24-compatible action versions.
