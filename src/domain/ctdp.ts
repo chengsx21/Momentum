@@ -1,16 +1,12 @@
-export const MOMENTUM_STATE_VERSION = 1;
+export const MOMENTUM_STATE_VERSION = 3;
+export const MIN_FOCUS_MINUTES = 30;
+export const MAX_FOCUS_MINUTES = 240;
+export const MAX_APPOINTMENT_DELAY_MINUTES = 60;
 
 export type ChainCounts = {
   small: number;
   medium: number;
   large: number;
-};
-
-export type TaskType = {
-  id: string;
-  name: string;
-  description: string;
-  accent: string;
 };
 
 export type Settings = {
@@ -19,7 +15,6 @@ export type Settings = {
   defaultFocusMinutes: number;
   appointmentDelayMinutes: number;
   rollupRatio: number;
-  taskTypes: TaskType[];
   theme: 'light' | 'dark';
 };
 
@@ -40,7 +35,6 @@ export type Appointment = {
 export type FocusSession = {
   id: string;
   title: string;
-  taskTypeId: string;
   startedAt: number;
   plannedMinutes: number;
   status: 'active' | 'completed' | 'violated';
@@ -73,6 +67,40 @@ export type MomentumEvent = {
   meta?: Record<string, string | number | boolean>;
 };
 
+export type DailyImage = {
+  id: string;
+  name: string;
+  dataUrl: string;
+  createdAt: number;
+};
+
+export type DailyLog = {
+  date: string;
+  focusMinutes: number;
+  meals: {
+    breakfast: boolean;
+    lunch: boolean;
+    dinner: boolean;
+  };
+  workout: boolean;
+  immersion: {
+    morning: boolean;
+    afternoon: boolean;
+    evening: boolean;
+  };
+  gaming: boolean;
+  notes: string;
+  images: DailyImage[];
+  updatedAt: number;
+};
+
+export type DailyLogUpdate = Partial<
+  Pick<
+    DailyLog,
+    'focusMinutes' | 'meals' | 'workout' | 'immersion' | 'gaming' | 'notes' | 'images'
+  >
+>;
+
 export type MomentumState = {
   version: typeof MOMENTUM_STATE_VERSION;
   createdAt: number;
@@ -83,6 +111,7 @@ export type MomentumState = {
   focusSession: FocusSession | null;
   precedents: Precedent[];
   events: MomentumEvent[];
+  dailyLogs: Record<string, DailyLog>;
 };
 
 export type CtdpAction =
@@ -95,14 +124,17 @@ export type CtdpAction =
   | { type: 'scheduleAppointment' }
   | { type: 'missAppointment' }
   | { type: 'cancelAppointment' }
-  | { type: 'startFocus'; title: string; taskTypeId: string }
-  | { type: 'completeFocus'; title?: string; taskTypeId?: string }
+  | { type: 'startFocus'; title: string }
+  | { type: 'completeFocus'; title?: string }
   | {
       type: 'decidePrecedent';
       title: string;
       decision: PrecedentDecision;
       notes: string;
     }
+  | { type: 'updateDailyLog'; date: string; updates: DailyLogUpdate }
+  | { type: 'renameFocusFragment'; eventId: string; focusId?: string; title: string }
+  | { type: 'migrateLegacyData' }
   | { type: 'setTheme'; theme: Settings['theme'] };
 
 export type AppointmentStatus = 'none' | 'scheduled' | 'due' | 'started' | 'missed' | 'cancelled';
@@ -110,33 +142,6 @@ export type AppointmentStatus = 'none' | 'scheduled' | 'due' | 'started' | 'miss
 export type ImportValidation =
   | { ok: true; state: MomentumState }
   | { ok: false; error: string };
-
-export const defaultTaskTypes: TaskType[] = [
-  {
-    id: 'assault',
-    name: '突击',
-    description: '高阻力任务，适合主链节点。',
-    accent: '#1f78a8',
-  },
-  {
-    id: 'scout',
-    name: '侦查',
-    description: '阅读、收集、理解问题。',
-    accent: '#4f8b5f',
-  },
-  {
-    id: 'command',
-    name: '指挥',
-    description: '计划、拆解、决策。',
-    accent: '#9b6b2f',
-  },
-  {
-    id: 'support',
-    name: '特勤',
-    description: '维护环境和恢复秩序。',
-    accent: '#7c6b99',
-  },
-];
 
 export function createInitialState(now = Date.now()): MomentumState {
   return {
@@ -149,7 +154,6 @@ export function createInitialState(now = Date.now()): MomentumState {
       defaultFocusMinutes: 50,
       appointmentDelayMinutes: 15,
       rollupRatio: 3,
-      taskTypes: defaultTaskTypes,
       theme: 'light',
     },
     mainChain: {
@@ -162,7 +166,38 @@ export function createInitialState(now = Date.now()): MomentumState {
     focusSession: null,
     precedents: [],
     events: [],
+    dailyLogs: {},
   };
+}
+
+export function createEmptyDailyLog(date: string, now = Date.now()): DailyLog {
+  return {
+    date,
+    focusMinutes: 0,
+    meals: {
+      breakfast: false,
+      lunch: false,
+      dinner: false,
+    },
+    workout: false,
+    immersion: {
+      morning: false,
+      afternoon: false,
+      evening: false,
+    },
+    gaming: false,
+    notes: '',
+    images: [],
+    updatedAt: now,
+  };
+}
+
+export function getLocalDateKey(timestamp = Date.now()): string {
+  const date = new Date(timestamp);
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
 }
 
 export function ctdpReducer(
@@ -179,12 +214,11 @@ export function ctdpReducer(
           ...next.settings,
           setupComplete: true,
           sacredSeat: action.sacredSeat.trim(),
-          defaultFocusMinutes: clampMinutes(action.defaultFocusMinutes),
-          appointmentDelayMinutes: clampMinutes(action.appointmentDelayMinutes),
-          taskTypes: defaultTaskTypes,
+          defaultFocusMinutes: clampFocusMinutes(action.defaultFocusMinutes),
+          appointmentDelayMinutes: clampAppointmentMinutes(action.appointmentDelayMinutes),
         },
         events: [
-          event('setupCompleted', 'CTDP protocol configured', now),
+          event('setupCompleted', '已完成初始设置', now),
           ...next.events,
         ],
       };
@@ -202,7 +236,7 @@ export function ctdpReducer(
           status: 'scheduled',
         },
         events: [
-          event('appointmentScheduled', 'Auxiliary chain appointment scheduled', now, {
+          event('appointmentScheduled', '已预约下一段专注', now, {
             dueAt,
           }),
           ...next.events,
@@ -211,7 +245,7 @@ export function ctdpReducer(
     }
 
     case 'missAppointment':
-      return updateAppointmentStatus(state, 'missed', now, 'appointmentMissed', 'Appointment missed');
+      return updateAppointmentStatus(state, 'missed', now, 'appointmentMissed', '预约时间已错过');
 
     case 'cancelAppointment':
       return updateAppointmentStatus(state, 'cancelled', now);
@@ -220,8 +254,7 @@ export function ctdpReducer(
       const next = touch(state, now);
       const focusSession: FocusSession = {
         id: createId('focus', now),
-        title: action.title.trim() || '未命名节点',
-        taskTypeId: action.taskTypeId || next.settings.taskTypes[0].id,
+        title: action.title.trim() || '未命名片段',
         startedAt: now,
         plannedMinutes: next.settings.defaultFocusMinutes,
         status: 'active',
@@ -235,7 +268,7 @@ export function ctdpReducer(
         focusSession,
         events: [
           event('focusStarted', focusSession.title, now, {
-            taskTypeId: focusSession.taskTypeId,
+            focusId: focusSession.id,
           }),
           ...next.events,
         ],
@@ -244,18 +277,38 @@ export function ctdpReducer(
 
     case 'completeFocus': {
       const next = touch(state, now);
-      const taskTypeId =
-        action.taskTypeId ?? next.focusSession?.taskTypeId ?? next.settings.taskTypes[0].id;
-      const title = action.title ?? next.focusSession?.title ?? 'Completed CTDP node';
+      const title = action.title ?? next.focusSession?.title ?? '未命名片段';
+      const focusId = next.focusSession?.id;
       const chain = incrementMainChain(next.mainChain, next.settings.rollupRatio);
+      const actualMinutes = next.focusSession
+        ? Math.max(1, Math.round((now - next.focusSession.startedAt) / 60_000))
+        : 0;
+      const dateKey = getLocalDateKey(now);
+      const currentDailyLog =
+        next.dailyLogs?.[dateKey] ?? createEmptyDailyLog(dateKey, now);
+      const dailyLogs = actualMinutes
+        ? {
+            ...(next.dailyLogs ?? {}),
+            [dateKey]: {
+              ...currentDailyLog,
+              focusMinutes: currentDailyLog.focusMinutes + actualMinutes,
+              updatedAt: now,
+            },
+          }
+        : (next.dailyLogs ?? {});
 
       return {
         ...next,
         mainChain: chain,
         appointment: null,
         focusSession: null,
+        dailyLogs,
         events: [
-          event('focusCompleted', title, now, { taskTypeId, streak: chain.currentStreak }),
+          event('focusCompleted', title, now, {
+            streak: chain.currentStreak,
+            actualMinutes,
+            ...(focusId ? { focusId } : {}),
+          }),
           ...next.events,
         ],
       };
@@ -265,7 +318,7 @@ export function ctdpReducer(
       const next = touch(state, now);
       const precedent: Precedent = {
         id: createId('precedent', now),
-        title: action.title.trim() || '未命名判例',
+        title: action.title.trim() || '未命名规则',
         decision: action.decision,
         notes: action.notes.trim(),
         createdAt: now,
@@ -289,6 +342,65 @@ export function ctdpReducer(
         ],
       };
     }
+
+    case 'updateDailyLog': {
+      const next = touch(state, now);
+      const current =
+        next.dailyLogs?.[action.date] ?? createEmptyDailyLog(action.date, now);
+      const updated: DailyLog = {
+        ...current,
+        ...action.updates,
+        date: action.date,
+        focusMinutes: clampDailyMinutes(
+          action.updates.focusMinutes ?? current.focusMinutes,
+        ),
+        updatedAt: now,
+      };
+
+      return {
+        ...next,
+        dailyLogs: {
+          ...(next.dailyLogs ?? {}),
+          [action.date]: updated,
+        },
+      };
+    }
+
+    case 'renameFocusFragment': {
+      const title = action.title.trim();
+      if (!title) {
+        return state;
+      }
+
+      const next = touch(state, now);
+      return {
+        ...next,
+        focusSession:
+          action.focusId && next.focusSession?.id === action.focusId
+            ? { ...next.focusSession, title }
+            : next.focusSession,
+        events: next.events.map((entry) => {
+          const isFocusEvent =
+            entry.type === 'focusStarted' || entry.type === 'focusCompleted';
+          const isSameFragment = action.focusId
+            ? entry.meta?.focusId === action.focusId
+            : entry.id === action.eventId;
+          return isFocusEvent && isSameFragment ? { ...entry, title } : entry;
+        }),
+      };
+    }
+
+    case 'migrateLegacyData':
+      if (Number(state.version) >= MOMENTUM_STATE_VERSION) {
+        return state;
+      }
+      return {
+        ...touch(state, now),
+        version: MOMENTUM_STATE_VERSION,
+        settings: normalizeSettings(state.settings),
+        focusSession: normalizeFocusSession(state.focusSession),
+        events: Number(state.version) === 1 ? [] : normalizeEvents(state.events),
+      };
 
     case 'setTheme':
       return {
@@ -314,28 +426,35 @@ export function getAppointmentStatus(state: MomentumState, now = Date.now()): Ap
 }
 
 export function validateImportedState(value: unknown): ImportValidation {
-  if (!isRecord(value) || value.version !== MOMENTUM_STATE_VERSION) {
-    return { ok: false, error: 'Unsupported Momentum data file.' };
+  if (
+    !isRecord(value) ||
+    (value.version !== 1 && value.version !== 2 && value.version !== MOMENTUM_STATE_VERSION)
+  ) {
+    return { ok: false, error: '不支持的 Momentum 数据文件。' };
   }
 
   if (
     !isRecord(value.settings) ||
     !isRecord(value.mainChain) ||
+    !isRecord(value.mainChain.counts) ||
     !Array.isArray(value.precedents) ||
     !Array.isArray(value.events)
   ) {
-    return { ok: false, error: 'This file is not a valid Momentum backup.' };
+    return { ok: false, error: '这不是有效的 Momentum 备份文件。' };
   }
 
-  const state = value as MomentumState;
-  if (
-    typeof state.settings.sacredSeat !== 'string' ||
-    typeof state.settings.defaultFocusMinutes !== 'number' ||
-    typeof state.settings.appointmentDelayMinutes !== 'number' ||
-    !isRecord(state.mainChain.counts)
-  ) {
-    return { ok: false, error: 'This file is not a valid Momentum backup.' };
-  }
+  const state: MomentumState = {
+    version: MOMENTUM_STATE_VERSION,
+    createdAt: normalizeTimestamp(value.createdAt),
+    updatedAt: normalizeTimestamp(value.updatedAt),
+    settings: normalizeSettings(value.settings),
+    mainChain: normalizeMainChain(value.mainChain),
+    appointment: normalizeAppointment(value.appointment),
+    focusSession: normalizeFocusSession(value.focusSession),
+    precedents: normalizePrecedents(value.precedents),
+    events: value.version === 1 ? [] : normalizeEvents(value.events),
+    dailyLogs: normalizeDailyLogs(value.dailyLogs),
+  };
 
   return { ok: true, state };
 }
@@ -422,11 +541,271 @@ function createId(prefix: string, now: number): string {
   return `${prefix}-${now.toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-function clampMinutes(value: number): number {
+function clampFocusMinutes(value: number): number {
+  if (!Number.isFinite(value)) {
+    return 50;
+  }
+  return Math.min(MAX_FOCUS_MINUTES, Math.max(MIN_FOCUS_MINUTES, Math.round(value)));
+}
+
+function clampAppointmentMinutes(value: number): number {
   if (!Number.isFinite(value)) {
     return 15;
   }
-  return Math.min(240, Math.max(1, Math.round(value)));
+  return Math.min(MAX_APPOINTMENT_DELAY_MINUTES, Math.max(1, Math.round(value)));
+}
+
+function clampDailyMinutes(value: number): number {
+  if (!Number.isFinite(value)) {
+    return 0;
+  }
+  return Math.min(1440, Math.max(0, Math.round(value)));
+}
+
+function normalizeTimestamp(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0;
+}
+
+function normalizeNonNegativeInteger(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.max(0, Math.round(value))
+    : 0;
+}
+
+function normalizeMainChain(value: unknown): MainChain {
+  const raw = isRecord(value) ? value : {};
+  const counts = isRecord(raw.counts) ? raw.counts : {};
+  return {
+    counts: {
+      small: normalizeNonNegativeInteger(counts.small),
+      medium: normalizeNonNegativeInteger(counts.medium),
+      large: normalizeNonNegativeInteger(counts.large),
+    },
+    currentStreak: normalizeNonNegativeInteger(raw.currentStreak),
+    bestStreak: normalizeNonNegativeInteger(raw.bestStreak),
+    brokenCount: normalizeNonNegativeInteger(raw.brokenCount),
+  };
+}
+
+const appointmentStatuses: Appointment['status'][] = [
+  'scheduled',
+  'started',
+  'missed',
+  'cancelled',
+];
+
+function normalizeAppointment(value: unknown): Appointment | null {
+  if (
+    !isRecord(value) ||
+    typeof value.id !== 'string' ||
+    !appointmentStatuses.includes(value.status as Appointment['status'])
+  ) {
+    return null;
+  }
+
+  return {
+    id: value.id,
+    createdAt: normalizeTimestamp(value.createdAt),
+    dueAt: normalizeTimestamp(value.dueAt),
+    status: value.status as Appointment['status'],
+  };
+}
+
+function normalizePrecedents(value: unknown[]): Precedent[] {
+  return value.flatMap((raw): Precedent[] => {
+    if (
+      !isRecord(raw) ||
+      typeof raw.id !== 'string' ||
+      typeof raw.title !== 'string' ||
+      (raw.decision !== 'allowed' && raw.decision !== 'violation')
+    ) {
+      return [];
+    }
+
+    return [
+      {
+        id: raw.id,
+        title: raw.title,
+        decision: raw.decision,
+        notes: typeof raw.notes === 'string' ? raw.notes : '',
+        createdAt: normalizeTimestamp(raw.createdAt),
+        updatedAt: normalizeTimestamp(raw.updatedAt),
+        usageCount: normalizeNonNegativeInteger(raw.usageCount),
+      },
+    ];
+  });
+}
+
+function normalizeDailyLogs(value: unknown): Record<string, DailyLog> {
+  if (!isRecord(value)) {
+    return {};
+  }
+
+  return Object.entries(value).reduce<Record<string, DailyLog>>((logs, [date, raw]) => {
+    if (!isValidDateKey(date) || !isRecord(raw)) {
+      return logs;
+    }
+
+    const meals = isRecord(raw.meals) ? raw.meals : {};
+    const immersion = isRecord(raw.immersion) ? raw.immersion : {};
+    const images = Array.isArray(raw.images)
+      ? raw.images.slice(0, 4).flatMap((image, index): DailyImage[] => {
+          if (
+            !isRecord(image) ||
+            typeof image.dataUrl !== 'string' ||
+            !isSafeDailyImageDataUrl(image.dataUrl)
+          ) {
+            return [];
+          }
+
+          return [
+            {
+              id: typeof image.id === 'string' ? image.id : `${date}-image-${index}`,
+              name: typeof image.name === 'string' ? image.name : '日记图片',
+              dataUrl: image.dataUrl,
+              createdAt: normalizeTimestamp(image.createdAt),
+            },
+          ];
+        })
+      : [];
+
+    logs[date] = {
+      date,
+      focusMinutes: clampDailyMinutes(
+        typeof raw.focusMinutes === 'number' ? raw.focusMinutes : 0,
+      ),
+      meals: {
+        breakfast: meals.breakfast === true,
+        lunch: meals.lunch === true,
+        dinner: meals.dinner === true,
+      },
+      workout: raw.workout === true,
+      immersion: {
+        morning: immersion.morning === true,
+        afternoon: immersion.afternoon === true,
+        evening: immersion.evening === true,
+      },
+      gaming: raw.gaming === true,
+      notes: typeof raw.notes === 'string' ? raw.notes : '',
+      images,
+      updatedAt: normalizeTimestamp(raw.updatedAt),
+    };
+
+    return logs;
+  }, {});
+}
+
+function normalizeSettings(value: unknown): Settings {
+  const raw = isRecord(value) ? value : {};
+  const defaultFocusMinutes =
+    typeof raw.defaultFocusMinutes === 'number' ? raw.defaultFocusMinutes : 50;
+  const appointmentDelayMinutes =
+    typeof raw.appointmentDelayMinutes === 'number' ? raw.appointmentDelayMinutes : 15;
+  return {
+    setupComplete: raw.setupComplete === true,
+    sacredSeat: typeof raw.sacredSeat === 'string' ? raw.sacredSeat : '',
+    defaultFocusMinutes: clampFocusMinutes(defaultFocusMinutes),
+    appointmentDelayMinutes: clampAppointmentMinutes(appointmentDelayMinutes),
+    rollupRatio: Math.max(
+      2,
+      Math.round(typeof raw.rollupRatio === 'number' && Number.isFinite(raw.rollupRatio) ? raw.rollupRatio : 3),
+    ),
+    theme: raw.theme === 'dark' ? 'dark' : 'light',
+  };
+}
+
+function normalizeFocusSession(value: unknown): FocusSession | null {
+  if (
+    !isRecord(value) ||
+    typeof value.id !== 'string' ||
+    typeof value.title !== 'string' ||
+    typeof value.startedAt !== 'number' ||
+    typeof value.plannedMinutes !== 'number' ||
+    value.status !== 'active'
+  ) {
+    return null;
+  }
+
+  return {
+    id: value.id,
+    title: value.title,
+    startedAt: normalizeTimestamp(value.startedAt),
+    plannedMinutes: clampFocusMinutes(value.plannedMinutes),
+    status: value.status,
+  };
+}
+
+function isValidDateKey(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [year, month, day] = value.split('-').map(Number);
+  const date = new Date(year, month - 1, day);
+  return (
+    date.getFullYear() === year &&
+    date.getMonth() === month - 1 &&
+    date.getDate() === day
+  );
+}
+
+function isSafeDailyImageDataUrl(value: string): boolean {
+  return /^data:image\/(?:avif|gif|jpeg|png|webp);base64,/i.test(value);
+}
+
+const momentumEventTypes: MomentumEvent['type'][] = [
+  'setupCompleted',
+  'appointmentScheduled',
+  'appointmentMissed',
+  'focusStarted',
+  'focusCompleted',
+  'precedentDecided',
+  'chainCleared',
+];
+const momentumEventMetaKeys = new Set([
+  'dueAt',
+  'focusId',
+  'streak',
+  'actualMinutes',
+  'decision',
+]);
+
+function normalizeEvents(value: unknown[]): MomentumEvent[] {
+  return value.flatMap((raw): MomentumEvent[] => {
+    if (
+      !isRecord(raw) ||
+      typeof raw.id !== 'string' ||
+      typeof raw.title !== 'string' ||
+      typeof raw.createdAt !== 'number' ||
+      !momentumEventTypes.includes(raw.type as MomentumEvent['type'])
+    ) {
+      return [];
+    }
+
+    const meta = isRecord(raw.meta)
+      ? Object.entries(raw.meta).reduce<Record<string, string | number | boolean>>(
+          (result, [key, item]) => {
+            if (
+              momentumEventMetaKeys.has(key) &&
+              (typeof item === 'string' ||
+                typeof item === 'number' ||
+                typeof item === 'boolean')
+            ) {
+              result[key] = item;
+            }
+            return result;
+          },
+          {},
+        )
+      : undefined;
+
+    return [
+      {
+        id: raw.id,
+        type: raw.type as MomentumEvent['type'],
+        title: raw.title,
+        createdAt: raw.createdAt,
+        ...(meta && Object.keys(meta).length ? { meta } : {}),
+      },
+    ];
+  });
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

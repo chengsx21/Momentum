@@ -1,6 +1,10 @@
 # Momentum
 
-Momentum is a local-first CTDP discipline cockpit. It tracks a main chain, a 15-minute auxiliary appointment chain, precedent-law decisions, hierarchy roll-ups, and local history.
+Momentum 是一个 local-first 的专注工作台：为一段工作命名、计时、完成并留下记录，同时用日历保存每日专注、生活打卡、照片和日结。数据只存在当前浏览器中。
+
+单段专注时长为 30–240 分钟；片段名称由使用者自由填写，并可在记录页事后修改。
+
+当前视觉版本：`0.5.2 / Observatory`。完整迭代记录见 [CHANGELOG.md](./CHANGELOG.md)，视觉系统说明见 [docs/visual-system-v0.5.md](./docs/visual-system-v0.5.md)。
 
 ## Local Development
 
@@ -13,12 +17,22 @@ Build and verify:
 
 ```bash
 npm test
+npm run test:coverage
 npm run build
 ```
 
+开发服务默认位于 `http://127.0.0.1:5173/` 或 Vite 输出的本机地址。
+
+## Keyboard workflow
+
+- `⌘K` / `Ctrl+K`：打开快捷操作。
+- `⌥1`–`⌥6`：切换专注、日历、规则、音乐、记录和备份。
+- Header tabs 聚焦后使用 `←` / `→`：切换相邻页面。
+- 命令面板内使用 `↑` / `↓`、`Enter` 与 `Esc`。
+
 ## Data Privacy
 
-Momentum has no backend. Data is stored in the current browser's `localStorage`. Use the in-app JSON export before changing devices, clearing browser data, or switching browsers.
+Momentum has no backend. Data is stored in the current browser's `localStorage`. Use the in-app JSON export before changing devices, clearing browser data, or switching browsers. The eight-character fingerprint shown in Backup and the bottom status rail changes whenever the validated local state changes.
 
 ## GitHub Pages
 
