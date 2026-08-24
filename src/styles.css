@@ -141,6 +141,7 @@ button:disabled {
   margin: 0 auto;
   padding: 24px 28px 48px;
   display: grid;
+  align-content: start;
   gap: 18px;
   position: relative;
   isolation: isolate;

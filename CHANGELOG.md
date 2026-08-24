@@ -2,6 +2,12 @@
 
 The visual version is independent from the persisted-data schema version. Data migrations remain controlled by `MOMENTUM_STATE_VERSION`.
 
+## 0.5.3 — Stable frame · 2026-08-24
+
+- Prevented the app grid from distributing unused viewport height across the header and active page.
+- Kept all six tabs at one shared header height on short, tall, mobile, intermediate, and wide layouts.
+- Added a layout regression test for short pages inside tall viewports.
+
 ## 0.5.2 — Aligned tabs · 2026-08-20
 
 - Normalized active header icons to a consistent bold-stroke weight instead of uneven filled silhouettes.

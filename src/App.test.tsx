@@ -38,7 +38,7 @@ describe('App navigation', () => {
 
     expect(html).toContain('aria-haspopup="dialog"');
     expect(html).toContain('COMMAND');
-    expect(html).toContain('v0.5.2 / OBSERVATORY');
+    expect(html).toContain('v0.5.3 / OBSERVATORY');
     expect(html).toContain('LOCAL / SYNCED');
   });
 });

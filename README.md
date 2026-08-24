@@ -4,7 +4,7 @@ Momentum 是一个 local-first 的专注工作台：为一段工作命名、计�
 
 单段专注时长为 30–240 分钟；片段名称由使用者自由填写，并可在记录页事后修改。
 
-当前视觉版本：`0.5.2 / Observatory`。完整迭代记录见 [CHANGELOG.md](./CHANGELOG.md)，视觉系统说明见 [docs/visual-system-v0.5.md](./docs/visual-system-v0.5.md)。
+当前视觉版本：`0.5.3 / Observatory`。完整迭代记录见 [CHANGELOG.md](./CHANGELOG.md)，视觉系统说明见 [docs/visual-system-v0.5.md](./docs/visual-system-v0.5.md)。
 
 ## Local Development
 
