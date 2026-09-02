@@ -1,7 +1,11 @@
 import { createInitialState, type MomentumState, validateImportedState } from './domain/ctdp';
 
-const STORAGE_KEY = 'momentum.ctdp.state.v3';
-const LEGACY_STORAGE_KEYS = ['momentum.ctdp.state.v2', 'momentum.ctdp.state.v1'];
+const STORAGE_KEY = 'momentum.ctdp.state.v4';
+const LEGACY_STORAGE_KEYS = [
+  'momentum.ctdp.state.v3',
+  'momentum.ctdp.state.v2',
+  'momentum.ctdp.state.v1',
+];
 
 export function loadStoredState(): MomentumState {
   if (typeof window === 'undefined') {

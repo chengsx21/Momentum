@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 import { createInitialState, getLocalDateKey } from './domain/ctdp';
 
-const storageKey = 'momentum.ctdp.state.v3';
+const storageKey = 'momentum.ctdp.state.v4';
 
 beforeEach(() => {
   const values = new Map<string, string>();
@@ -117,12 +117,12 @@ describe('Momentum interactions', () => {
     expect(rulesTab).toHaveAttribute('aria-selected', 'true');
 
     await user.keyboard('{End}');
-    expect(screen.getByRole('tab', { name: '备份' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: '记录' })).toHaveAttribute('aria-selected', 'true');
     await user.keyboard('{Home}');
     expect(focusTab).toHaveAttribute('aria-selected', 'true');
 
     fireEvent.keyDown(window, { key: '5', altKey: true });
-    expect(screen.getByRole('tab', { name: '记录' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: '音乐' })).toHaveAttribute('aria-selected', 'true');
   });
 
   it('keeps rapid tab changes synchronous when native view transitions exist', async () => {
@@ -134,7 +134,7 @@ describe('Momentum interactions', () => {
     });
     render(<App />);
 
-    for (const name of ['打卡日历', '规则', '音乐', '记录', '备份', '专注']) {
+    for (const name of ['待办', '打卡日历', '规则', '音乐', '记录', '专注']) {
       await user.click(screen.getByRole('tab', { name }));
       expect(screen.getByRole('tab', { name })).toHaveAttribute('aria-selected', 'true');
     }
@@ -246,17 +246,17 @@ describe('Momentum interactions', () => {
     backupOption.focus();
     await user.keyboard('{Enter}');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: '备份' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('region', { name: '把数据带走' })).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /快捷操作/ }));
-    expect(screen.getByRole('tab', { name: '备份' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('region', { name: '把数据带走' })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByPlaceholderText('搜索页面或操作…')).toHaveFocus());
     const close = screen.getByRole('button', { name: '关闭快捷操作' });
     close.focus();
     expect(close).toHaveFocus();
     await user.keyboard('{Enter}');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: '备份' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('region', { name: '把数据带走' })).toBeInTheDocument();
   });
 
   it('persists the selected visual theme', async () => {
@@ -295,6 +295,31 @@ describe('Momentum interactions', () => {
         workout: true,
         notes: '上午进入了深度状态。',
       });
+    });
+  });
+
+  it('starts a linked focus from a todo and can complete both together', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(screen.getByRole('tab', { name: '待办' }));
+    await user.type(screen.getByRole('textbox', { name: '要做的事' }), '整理本周实验结果');
+    await user.click(screen.getByRole('button', { name: '添加待办' }));
+    await user.click(screen.getByRole('button', { name: '开始专注' }));
+
+    expect(screen.getByRole('tab', { name: '专注' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('heading', { name: '整理本周实验结果' })).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: /完成专注时同时勾选待办/ })).toBeChecked();
+
+    await user.click(screen.getByRole('button', { name: '完成这一段' }));
+    await user.click(screen.getByRole('tab', { name: '待办' }));
+    expect(screen.getByRole('button', { name: '恢复待办：整理本周实验结果' })).toBeInTheDocument();
+
+    await waitFor(() => {
+      const stored = JSON.parse(window.localStorage.getItem(storageKey) ?? '{}');
+      expect(stored.todos).toEqual([
+        expect.objectContaining({ title: '整理本周实验结果', completedAt: expect.any(Number) }),
+      ]);
     });
   });
 
@@ -384,7 +409,8 @@ describe('Momentum interactions', () => {
     });
     render(<App />);
 
-    await user.click(screen.getByRole('tab', { name: '备份' }));
+    await user.click(screen.getByRole('button', { name: /快捷操作/ }));
+    await user.click(screen.getByRole('option', { name: /前往备份/ }));
     await user.click(screen.getByRole('button', { name: '导出备份' }));
 
     expect(createObjectURL).toHaveBeenCalledWith(expect.any(Blob));
@@ -398,7 +424,8 @@ describe('Momentum interactions', () => {
   it('reports an invalid backup without replacing local data', async () => {
     const user = userEvent.setup();
     const { container } = render(<App />);
-    await user.click(screen.getByRole('tab', { name: '备份' }));
+    await user.click(screen.getByRole('button', { name: /快捷操作/ }));
+    await user.click(screen.getByRole('option', { name: /前往备份/ }));
     const input = container.querySelector<HTMLInputElement>(
       'input[type="file"][accept="application/json"]',
     );
@@ -410,6 +437,6 @@ describe('Momentum interactions', () => {
 
     expect(await screen.findByText('不支持的 Momentum 数据文件。')).toBeInTheDocument();
     const stored = JSON.parse(window.localStorage.getItem(storageKey) ?? '{}');
-    expect(stored.version).toBe(3);
+    expect(stored.version).toBe(4);
   });
 });

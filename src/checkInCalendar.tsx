@@ -7,6 +7,7 @@ import {
   ForkKnife,
   GameController,
   ImageSquare,
+  ListChecks,
   NotePencil,
   Timer,
   Trash,
@@ -19,6 +20,7 @@ import {
   type DailyImage,
   type DailyLog,
   type DailyLogUpdate,
+  type Todo,
 } from './domain/ctdp';
 
 const MAX_IMAGES_PER_DAY = 4;
@@ -27,7 +29,10 @@ const weekdays = ['一', '二', '三', '四', '五', '六', '日'];
 
 type CheckInCalendarProps = {
   dailyLogs: Record<string, DailyLog>;
+  todos: Todo[];
   onUpdate: (date: string, updates: DailyLogUpdate) => void;
+  onToggleTodo: (id: string) => void;
+  onOpenTodos: () => void;
 };
 
 type CalendarDay = {
@@ -36,7 +41,13 @@ type CalendarDay = {
   inCurrentMonth: boolean;
 };
 
-export function CheckInCalendar({ dailyLogs, onUpdate }: CheckInCalendarProps) {
+export function CheckInCalendar({
+  dailyLogs,
+  todos,
+  onUpdate,
+  onToggleTodo,
+  onOpenTodos,
+}: CheckInCalendarProps) {
   const todayKey = getLocalDateKey();
   const [selectedDate, setSelectedDate] = useState(todayKey);
   const [visibleMonth, setVisibleMonth] = useState(() => startOfMonth(parseDateKey(todayKey)));
@@ -50,6 +61,8 @@ export function CheckInCalendar({ dailyLogs, onUpdate }: CheckInCalendarProps) {
   const monthFocusMinutes = monthLogs.reduce((total, log) => total + log.focusMinutes, 0);
   const activeDays = monthLogs.filter(hasDailyContent).length;
   const tickCount = countTicks(selectedLog);
+  const selectedTodos = todos.filter((todo) => todo.dueDate === selectedDate);
+  const selectedCompletedTodos = selectedTodos.filter((todo) => todo.completedAt).length;
 
   function selectDate(day: CalendarDay) {
     setSelectedDate(day.dateKey);
@@ -162,6 +175,8 @@ export function CheckInCalendar({ dailyLogs, onUpdate }: CheckInCalendarProps) {
           <div className="calendar-grid">
             {calendarDays.map((day) => {
               const log = dailyLogs[day.dateKey];
+              const dayTodos = todos.filter((todo) => todo.dueDate === day.dateKey);
+              const completedDayTodos = dayTodos.filter((todo) => todo.completedAt).length;
               const score = log ? countTicks(log) : 0;
               const intensity = log
                 ? Math.min(1, (score + Math.min(2, log.focusMinutes / 60)) / 10)
@@ -173,17 +188,23 @@ export function CheckInCalendar({ dailyLogs, onUpdate }: CheckInCalendarProps) {
                 <button
                   className={`calendar-day${day.inCurrentMonth ? '' : ' is-outside'}${
                     isSelected ? ' is-selected' : ''
-                  }${isToday ? ' is-today' : ''}${log && hasDailyContent(log) ? ' has-data' : ''}`}
+                  }${isToday ? ' is-today' : ''}${log && hasDailyContent(log) ? ' has-data' : ''}${
+                    dayTodos.length ? ' has-todos' : ''
+                  }`}
                   type="button"
                   key={day.dateKey}
                   aria-pressed={isSelected}
-                  aria-label={formatDayAriaLabel(day.date, log)}
+                  aria-label={formatDayAriaLabel(day.date, log, dayTodos)}
                   style={{ '--day-intensity': intensity } as CSSProperties}
                   onClick={() => selectDate(day)}
                 >
                   <span className="calendar-day__number">{day.date.getDate()}</span>
                   <span className="calendar-day__detail">
-                    {log?.focusMinutes ? formatDurationCompact(log.focusMinutes) : '—'}
+                    {log?.focusMinutes
+                      ? formatDurationCompact(log.focusMinutes)
+                      : dayTodos.length
+                        ? `${completedDayTodos}/${dayTodos.length} 待办`
+                        : '—'}
                   </span>
                   <span className="calendar-day__ticks" aria-hidden="true">
                     {Array.from({ length: 8 }).map((_, index) => (
@@ -216,6 +237,40 @@ export function CheckInCalendar({ dailyLogs, onUpdate }: CheckInCalendarProps) {
               <small>DAILY SIGNAL</small>
             </div>
           </div>
+
+          <section className="daily-section calendar-todo-section">
+            <div className="daily-section__title">
+              <ListChecks size={19} weight="regular" />
+              <div>
+                <strong>当天待办</strong>
+                <span>{selectedCompletedTodos} / {selectedTodos.length} 已完成</span>
+              </div>
+            </div>
+            {selectedTodos.length ? (
+              <div className="calendar-todo-list">
+                {selectedTodos.slice(0, 5).map((todo) => (
+                  <button
+                    className={todo.completedAt ? 'is-completed' : ''}
+                    type="button"
+                    aria-pressed={Boolean(todo.completedAt)}
+                    key={todo.id}
+                    onClick={() => onToggleTodo(todo.id)}
+                  >
+                    <span className="tick-box">
+                      {todo.completedAt ? <Check size={14} weight="bold" /> : null}
+                    </span>
+                    <span>{todo.title}</span>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <p className="calendar-todo-empty">这一天还没有安排待办。</p>
+            )}
+            <button className="quiet-link calendar-todo-manage" type="button" onClick={onOpenTodos}>
+              <ListChecks size={16} weight="regular" />
+              管理全部待办
+            </button>
+          </section>
 
           <section className="daily-section focus-entry">
             <div className="daily-section__title">
@@ -536,7 +591,7 @@ function formatSelectedDate(dateKey: string): string {
   }).format(parseDateKey(dateKey));
 }
 
-function formatDayAriaLabel(date: Date, log?: DailyLog): string {
+function formatDayAriaLabel(date: Date, log: DailyLog | undefined, todos: Todo[]): string {
   const dateLabel = new Intl.DateTimeFormat('zh-CN', {
     year: 'numeric',
     month: 'long',
@@ -544,11 +599,15 @@ function formatDayAriaLabel(date: Date, log?: DailyLog): string {
     weekday: 'long',
   }).format(date);
 
+  const todoSummary = todos.length
+    ? `，待办 ${todos.filter((todo) => todo.completedAt).length} / ${todos.length}`
+    : '';
+
   if (!log || !hasDailyContent(log)) {
-    return `${dateLabel}，没有记录`;
+    return `${dateLabel}，没有打卡记录${todoSummary}`;
   }
 
-  return `${dateLabel}，专注 ${formatDuration(log.focusMinutes)}，完成 ${countTicks(log)} 个 tick`;
+  return `${dateLabel}，专注 ${formatDuration(log.focusMinutes)}，完成 ${countTicks(log)} 个 tick${todoSummary}`;
 }
 
 function formatDuration(minutes: number): string {

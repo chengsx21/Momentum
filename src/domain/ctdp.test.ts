@@ -328,7 +328,7 @@ describe('ctdp reducer', () => {
 
     expect(validation.ok).toBe(true);
     if (validation.ok) {
-      expect(validation.state.version).toBe(3);
+      expect(validation.state.version).toBe(4);
       expect(validation.state.events).toEqual([]);
     }
   });
@@ -373,5 +373,50 @@ describe('ctdp reducer', () => {
         .filter((entry) => entry.type === 'focusStarted' || entry.type === 'focusCompleted')
         .map((entry) => entry.title),
     ).toEqual(['Revised name', 'Revised name']);
+  });
+
+  it('adds, edits, completes, and restores a todo', () => {
+    const added = ctdpReducer(
+      createInitialState(1_000),
+      { type: 'addTodo', title: '  整理实验结果  ', dueDate: '2026-09-02' },
+      2_000,
+    );
+    const todoId = added.todos[0].id;
+    expect(added.todos[0]).toMatchObject({ title: '整理实验结果', dueDate: '2026-09-02' });
+
+    const edited = ctdpReducer(
+      added,
+      { type: 'updateTodo', id: todoId, title: '整理完整实验结果', dueDate: null },
+      3_000,
+    );
+    expect(edited.todos[0]).toMatchObject({ title: '整理完整实验结果', dueDate: null });
+
+    const completed = ctdpReducer(edited, { type: 'toggleTodo', id: todoId }, 4_000);
+    expect(completed.todos[0].completedAt).toBe(4_000);
+
+    const restored = ctdpReducer(completed, { type: 'toggleTodo', id: todoId }, 5_000);
+    expect(restored.todos[0].completedAt).toBeNull();
+  });
+
+  it('can complete the linked todo with its focus session', () => {
+    const withTodo = ctdpReducer(
+      createInitialState(1_000),
+      { type: 'addTodo', title: '校准信号场', dueDate: '2026-09-02' },
+      2_000,
+    );
+    const todoId = withTodo.todos[0].id;
+    const focused = ctdpReducer(
+      withTodo,
+      { type: 'startFocus', title: withTodo.todos[0].title, todoId },
+      3_000,
+    );
+    const completed = ctdpReducer(
+      focused,
+      { type: 'completeFocus', completeTodo: true },
+      33 * 60_000,
+    );
+
+    expect(completed.todos[0].completedAt).toBe(33 * 60_000);
+    expect(completed.focusSession).toBeNull();
   });
 });

@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 import { createInitialState } from './domain/ctdp';
 
-const storageKey = 'momentum.ctdp.state.v3';
+const storageKey = 'momentum.ctdp.state.v4';
 
 beforeEach(() => {
   const values = new Map<string, string>();

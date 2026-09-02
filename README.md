@@ -1,10 +1,10 @@
 # Momentum
 
-Momentum 是一个 local-first 的专注工作台：为一段工作命名、计时、完成并留下记录，同时用日历保存每日专注、生活打卡、照片和日结。数据只存在当前浏览器中。
+Momentum 是一个 local-first 的专注工作台：记下待办、把下一步直接交给专注计时，并用日历保存每日专注、生活打卡、照片和日结。数据只存在当前浏览器中。
 
 单段专注时长为 30–240 分钟；片段名称由使用者自由填写，并可在记录页事后修改。
 
-当前视觉版本：`0.5.3 / Observatory`。完整迭代记录见 [CHANGELOG.md](./CHANGELOG.md)，视觉系统说明见 [docs/visual-system-v0.5.md](./docs/visual-system-v0.5.md)。
+当前视觉版本：`0.6.0 / Observatory`。完整迭代记录见 [CHANGELOG.md](./CHANGELOG.md)，视觉系统说明见 [docs/visual-system-v0.5.md](./docs/visual-system-v0.5.md)。
 
 ## Local Development
 
@@ -26,9 +26,9 @@ npm run build
 ## Keyboard workflow
 
 - `⌘K` / `Ctrl+K`：打开快捷操作。
-- `⌥1`–`⌥6`：切换专注、日历、规则、音乐、记录和备份。
+- `⌥1`–`⌥6`：切换专注、待办、日历、规则、音乐和记录。
 - Header tabs 聚焦后使用 `←` / `→`：切换相邻页面。
-- 命令面板内使用 `↑` / `↓`、`Enter` 与 `Esc`。
+- 命令面板内使用 `↑` / `↓`、`Enter` 与 `Esc`；备份也从这里进入。
 
 ## Data Privacy
 

@@ -5,7 +5,23 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CheckInCalendar } from './checkInCalendar';
-import { createEmptyDailyLog, getLocalDateKey, type DailyLog } from './domain/ctdp';
+import { createEmptyDailyLog, getLocalDateKey, type DailyLog, type Todo } from './domain/ctdp';
+
+function renderCalendar(
+  dailyLogs: Record<string, DailyLog>,
+  onUpdate = vi.fn(),
+  options: { todos?: Todo[]; onToggleTodo?: (id: string) => void; onOpenTodos?: () => void } = {},
+) {
+  return render(
+    <CheckInCalendar
+      dailyLogs={dailyLogs}
+      todos={options.todos ?? []}
+      onUpdate={onUpdate}
+      onToggleTodo={options.onToggleTodo ?? vi.fn()}
+      onOpenTodos={options.onOpenTodos ?? vi.fn()}
+    />,
+  );
+}
 
 afterEach(() => {
   cleanup();
@@ -17,7 +33,7 @@ describe('CheckInCalendar interactions', () => {
   it('emits tick, focus-minute, and daily-note updates for the selected day', async () => {
     const user = userEvent.setup();
     const onUpdate = vi.fn();
-    render(<CheckInCalendar dailyLogs={{}} onUpdate={onUpdate} />);
+    renderCalendar({}, onUpdate);
 
     await user.click(screen.getByRole('button', { name: '早餐' }));
     fireEvent.change(screen.getByRole('spinbutton', { name: '分钟' }), {
@@ -36,7 +52,7 @@ describe('CheckInCalendar interactions', () => {
 
   it('rejects a non-image upload and exposes the error accessibly', async () => {
     const user = userEvent.setup({ applyAccept: false });
-    const { container } = render(<CheckInCalendar dailyLogs={{}} onUpdate={vi.fn()} />);
+    const { container } = renderCalendar({});
     const input = container.querySelector<HTMLInputElement>('input[type="file"][accept="image/*"]');
     expect(input).not.toBeNull();
 
@@ -52,7 +68,7 @@ describe('CheckInCalendar interactions', () => {
     const user = userEvent.setup();
     const source = new File(['tiny fixture'], 'oversized.png', { type: 'image/png' });
     Object.defineProperty(source, 'size', { value: 21 * 1024 * 1024 });
-    const { container } = render(<CheckInCalendar dailyLogs={{}} onUpdate={vi.fn()} />);
+    const { container } = renderCalendar({});
     const input = container.querySelector<HTMLInputElement>('input[type="file"][accept="image/*"]');
 
     await user.upload(input as HTMLInputElement, source);
@@ -91,7 +107,7 @@ describe('CheckInCalendar interactions', () => {
       'data:image/webp;base64,c21hbGw=',
     );
 
-    const { container } = render(<CheckInCalendar dailyLogs={{}} onUpdate={onUpdate} />);
+    const { container } = renderCalendar({}, onUpdate);
     const input = container.querySelector<HTMLInputElement>('input[type="file"][accept="image/*"]');
     await user.upload(
       input as HTMLInputElement,
@@ -123,10 +139,34 @@ describe('CheckInCalendar interactions', () => {
     }));
     const log: DailyLog = { ...createEmptyDailyLog(today, 0), images };
 
-    render(<CheckInCalendar dailyLogs={{ [today]: log }} onUpdate={onUpdate} />);
+    renderCalendar({ [today]: log }, onUpdate);
 
     expect(screen.getByRole('button', { name: '上传图片' })).toBeDisabled();
     await user.click(screen.getByRole('button', { name: '删除图片 shot-0.webp' }));
     expect(onUpdate).toHaveBeenCalledWith(today, { images: images.slice(1) });
+  });
+
+  it('shows and toggles todos for the selected calendar day', async () => {
+    const user = userEvent.setup();
+    const today = getLocalDateKey();
+    const onToggleTodo = vi.fn();
+    const onOpenTodos = vi.fn();
+    const todos: Todo[] = [
+      {
+        id: 'todo-calendar',
+        title: '整理实验记录',
+        dueDate: today,
+        completedAt: null,
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    ];
+
+    renderCalendar({}, vi.fn(), { todos, onToggleTodo, onOpenTodos });
+
+    await user.click(screen.getByRole('button', { name: '整理实验记录' }));
+    expect(onToggleTodo).toHaveBeenCalledWith('todo-calendar');
+    await user.click(screen.getByRole('button', { name: '管理全部待办' }));
+    expect(onOpenTodos).toHaveBeenCalledTimes(1);
   });
 });

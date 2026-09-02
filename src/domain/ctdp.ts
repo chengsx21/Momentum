@@ -1,4 +1,4 @@
-export const MOMENTUM_STATE_VERSION = 3;
+export const MOMENTUM_STATE_VERSION = 4;
 export const MIN_FOCUS_MINUTES = 30;
 export const MAX_FOCUS_MINUTES = 240;
 export const MAX_APPOINTMENT_DELAY_MINUTES = 60;
@@ -38,6 +38,16 @@ export type FocusSession = {
   startedAt: number;
   plannedMinutes: number;
   status: 'active' | 'completed' | 'violated';
+  todoId?: string;
+};
+
+export type Todo = {
+  id: string;
+  title: string;
+  dueDate: string | null;
+  completedAt: number | null;
+  createdAt: number;
+  updatedAt: number;
 };
 
 export type PrecedentDecision = 'allowed' | 'violation';
@@ -112,6 +122,7 @@ export type MomentumState = {
   precedents: Precedent[];
   events: MomentumEvent[];
   dailyLogs: Record<string, DailyLog>;
+  todos: Todo[];
 };
 
 export type CtdpAction =
@@ -124,8 +135,8 @@ export type CtdpAction =
   | { type: 'scheduleAppointment' }
   | { type: 'missAppointment' }
   | { type: 'cancelAppointment' }
-  | { type: 'startFocus'; title: string }
-  | { type: 'completeFocus'; title?: string }
+  | { type: 'startFocus'; title: string; todoId?: string }
+  | { type: 'completeFocus'; title?: string; completeTodo?: boolean }
   | {
       type: 'decidePrecedent';
       title: string;
@@ -133,6 +144,10 @@ export type CtdpAction =
       notes: string;
     }
   | { type: 'updateDailyLog'; date: string; updates: DailyLogUpdate }
+  | { type: 'addTodo'; title: string; dueDate?: string | null }
+  | { type: 'toggleTodo'; id: string }
+  | { type: 'updateTodo'; id: string; title: string; dueDate?: string | null }
+  | { type: 'deleteTodo'; id: string }
   | { type: 'renameFocusFragment'; eventId: string; focusId?: string; title: string }
   | { type: 'migrateLegacyData' }
   | { type: 'setTheme'; theme: Settings['theme'] };
@@ -167,6 +182,7 @@ export function createInitialState(now = Date.now()): MomentumState {
     precedents: [],
     events: [],
     dailyLogs: {},
+    todos: [],
   };
 }
 
@@ -258,6 +274,7 @@ export function ctdpReducer(
         startedAt: now,
         plannedMinutes: next.settings.defaultFocusMinutes,
         status: 'active',
+        ...(action.todoId ? { todoId: action.todoId } : {}),
       };
 
       return {
@@ -296,6 +313,15 @@ export function ctdpReducer(
             },
           }
         : (next.dailyLogs ?? {});
+      const linkedTodoId = next.focusSession?.todoId;
+      const todos =
+        action.completeTodo && linkedTodoId
+          ? next.todos.map((todo) =>
+              todo.id === linkedTodoId
+                ? { ...todo, completedAt: now, updatedAt: now }
+                : todo,
+            )
+          : next.todos;
 
       return {
         ...next,
@@ -303,6 +329,7 @@ export function ctdpReducer(
         appointment: null,
         focusSession: null,
         dailyLogs,
+        todos,
         events: [
           event('focusCompleted', title, now, {
             streak: chain.currentStreak,
@@ -312,6 +339,60 @@ export function ctdpReducer(
           ...next.events,
         ],
       };
+    }
+
+    case 'addTodo': {
+      const title = action.title.trim();
+      if (!title) return state;
+      const next = touch(state, now);
+      const todo: Todo = {
+        id: createId('todo', now),
+        title: title.slice(0, 160),
+        dueDate: normalizeTodoDate(action.dueDate),
+        completedAt: null,
+        createdAt: now,
+        updatedAt: now,
+      };
+      return { ...next, todos: [todo, ...next.todos] };
+    }
+
+    case 'toggleTodo': {
+      const target = state.todos.find((todo) => todo.id === action.id);
+      if (!target) return state;
+      const next = touch(state, now);
+      return {
+        ...next,
+        todos: next.todos.map((todo) =>
+          todo.id === action.id
+            ? { ...todo, completedAt: todo.completedAt ? null : now, updatedAt: now }
+            : todo,
+        ),
+      };
+    }
+
+    case 'updateTodo': {
+      const title = action.title.trim();
+      if (!title || !state.todos.some((todo) => todo.id === action.id)) return state;
+      const next = touch(state, now);
+      return {
+        ...next,
+        todos: next.todos.map((todo) =>
+          todo.id === action.id
+            ? {
+                ...todo,
+                title: title.slice(0, 160),
+                dueDate: normalizeTodoDate(action.dueDate),
+                updatedAt: now,
+              }
+            : todo,
+        ),
+      };
+    }
+
+    case 'deleteTodo': {
+      if (!state.todos.some((todo) => todo.id === action.id)) return state;
+      const next = touch(state, now);
+      return { ...next, todos: next.todos.filter((todo) => todo.id !== action.id) };
     }
 
     case 'decidePrecedent': {
@@ -400,6 +481,7 @@ export function ctdpReducer(
         settings: normalizeSettings(state.settings),
         focusSession: normalizeFocusSession(state.focusSession),
         events: Number(state.version) === 1 ? [] : normalizeEvents(state.events),
+        todos: normalizeTodos((state as MomentumState & { todos?: unknown }).todos),
       };
 
     case 'setTheme':
@@ -428,7 +510,10 @@ export function getAppointmentStatus(state: MomentumState, now = Date.now()): Ap
 export function validateImportedState(value: unknown): ImportValidation {
   if (
     !isRecord(value) ||
-    (value.version !== 1 && value.version !== 2 && value.version !== MOMENTUM_STATE_VERSION)
+    (value.version !== 1 &&
+      value.version !== 2 &&
+      value.version !== 3 &&
+      value.version !== MOMENTUM_STATE_VERSION)
   ) {
     return { ok: false, error: '不支持的 Momentum 数据文件。' };
   }
@@ -454,6 +539,7 @@ export function validateImportedState(value: unknown): ImportValidation {
     precedents: normalizePrecedents(value.precedents),
     events: value.version === 1 ? [] : normalizeEvents(value.events),
     dailyLogs: normalizeDailyLogs(value.dailyLogs),
+    todos: normalizeTodos(value.todos),
   };
 
   return { ok: true, state };
@@ -732,7 +818,36 @@ function normalizeFocusSession(value: unknown): FocusSession | null {
     startedAt: normalizeTimestamp(value.startedAt),
     plannedMinutes: clampFocusMinutes(value.plannedMinutes),
     status: value.status,
+    ...(typeof value.todoId === 'string' ? { todoId: value.todoId } : {}),
   };
+}
+
+function normalizeTodos(value: unknown): Todo[] {
+  if (!Array.isArray(value)) return [];
+
+  return value.slice(0, 2000).flatMap((raw): Todo[] => {
+    if (!isRecord(raw) || typeof raw.id !== 'string' || typeof raw.title !== 'string') {
+      return [];
+    }
+    const title = raw.title.trim().slice(0, 160);
+    if (!title) return [];
+
+    return [
+      {
+        id: raw.id,
+        title,
+        dueDate: normalizeTodoDate(raw.dueDate),
+        completedAt:
+          typeof raw.completedAt === 'number' ? normalizeTimestamp(raw.completedAt) : null,
+        createdAt: normalizeTimestamp(raw.createdAt),
+        updatedAt: normalizeTimestamp(raw.updatedAt),
+      },
+    ];
+  });
+}
+
+function normalizeTodoDate(value: unknown): string | null {
+  return typeof value === 'string' && isValidDateKey(value) ? value : null;
 }
 
 function isValidDateKey(value: string): boolean {

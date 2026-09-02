@@ -8,7 +8,8 @@ import {
   serializeState,
 } from './storage';
 
-const currentKey = 'momentum.ctdp.state.v3';
+const currentKey = 'momentum.ctdp.state.v4';
+const previousKey = 'momentum.ctdp.state.v3';
 const legacyKey = 'momentum.ctdp.state.v2';
 
 class MemoryStorage implements Storage {
@@ -120,7 +121,7 @@ describe('local Momentum persistence', () => {
 
     const loaded = loadStoredState();
 
-    expect(loaded.version).toBe(3);
+    expect(loaded.version).toBe(4);
     expect(loaded.settings).not.toHaveProperty('taskTypes');
     expect(loaded.events[0].meta).not.toHaveProperty('taskTypeId');
   });
@@ -130,7 +131,7 @@ describe('local Momentum persistence', () => {
 
     const loaded = loadStoredState();
 
-    expect(loaded.version).toBe(3);
+    expect(loaded.version).toBe(4);
     expect(loaded.events).toEqual([]);
     expect(loaded.dailyLogs).toEqual({});
   });
@@ -139,8 +140,8 @@ describe('local Momentum persistence', () => {
     const serialized = serializeState(createInitialState(1_000));
     const parsed = JSON.parse(serialized) as { version: number; events: unknown[] };
 
-    expect(serialized).toContain('\n  "version": 3');
-    expect(parsed.version).toBe(3);
+    expect(serialized).toContain('\n  "version": 4');
+    expect(parsed.version).toBe(4);
     expect(parsed.events).toEqual([]);
   });
 
@@ -161,7 +162,26 @@ describe('local Momentum persistence', () => {
       text: async () => JSON.stringify({ version: 99 }),
     } as File;
 
-    await expect(readImportFile(validFile)).resolves.toMatchObject({ version: 3 });
+    await expect(readImportFile(validFile)).resolves.toMatchObject({ version: 4 });
     await expect(readImportFile(invalidFile)).rejects.toThrow('不支持的 Momentum 数据文件。');
+  });
+
+  it('migrates version 3 browser data without dropping existing information', () => {
+    const current = createInitialState(1_000);
+    const { todos: _todos, ...versionThree } = current;
+    localStorage.setItem(
+      previousKey,
+      JSON.stringify({
+        ...versionThree,
+        version: 3,
+        events: [{ id: 'kept', type: 'focusCompleted', title: '保留记录', createdAt: 2_000 }],
+      }),
+    );
+
+    const loaded = loadStoredState();
+
+    expect(loaded.version).toBe(4);
+    expect(loaded.events[0].title).toBe('保留记录');
+    expect(loaded.todos).toEqual([]);
   });
 });

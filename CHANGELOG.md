@@ -2,6 +2,15 @@
 
 The visual version is independent from the persisted-data schema version. Data migrations remain controlled by `MOMENTUM_STATE_VERSION`.
 
+## 0.6.0 — Next actions · 2026-09-02
+
+- Added a dedicated Todo workspace with Today, Unscheduled, Later, and Completed sections.
+- Added editable titles and dates, direct completion, deletion, and one-click focus from every open todo.
+- Linked active focus sessions back to their source todo, with an optional complete-todo action when the focus ends.
+- Added daily todo summaries and compact completion controls to the check-in calendar.
+- Kept six primary header tabs by moving Backup into the command palette.
+- Migrated schema v3 data to v4 without dropping focus history, rules, daily logs, or settings.
+
 ## 0.5.3 — Stable frame · 2026-08-24
 
 - Prevented the app grid from distributing unused viewport height across the header and active page.

@@ -11,6 +11,7 @@ import {
   Fire,
   Flag,
   House,
+  ListChecks,
   Stack,
   Moon,
   MusicNotes,
@@ -46,9 +47,11 @@ import {
   type MomentumEvent,
   type MomentumState,
   type PrecedentDecision,
+  type Todo,
 } from './domain/ctdp';
 import { MusicPlayer } from './musicPlayer';
 import { APP_RELEASE } from './release';
+import { TodoPage } from './todoPage';
 import {
   downloadState,
   getStateFingerprint,
@@ -74,24 +77,36 @@ type PrecedentForm = {
 };
 
 type PhaseKey = 'setup' | 'idle' | 'scheduled' | 'due' | 'focus' | 'review';
-type AppTab = 'focus' | 'calendar' | 'rules' | 'music' | 'records' | 'backup';
+type AppTab = 'focus' | 'todos' | 'calendar' | 'rules' | 'music' | 'records' | 'backup';
+type PrimaryTab = Exclude<AppTab, 'backup'>;
 
-const appTabs: Array<{ key: AppTab; label: string; icon: typeof House }> = [
+const appTabs: Array<{ key: PrimaryTab; label: string; icon: typeof House }> = [
   { key: 'focus', label: '专注', icon: House },
+  { key: 'todos', label: '待办', icon: ListChecks },
   { key: 'calendar', label: '打卡日历', icon: CalendarCheck },
   { key: 'rules', label: '规则', icon: Scales },
   { key: 'music', label: '音乐', icon: MusicNotes },
   { key: 'records', label: '记录', icon: ClockCounterClockwise },
-  { key: 'backup', label: '备份', icon: Database },
 ];
 
 const tabDetails: Record<AppTab, string> = {
   focus: '计时、预约与连续进度',
+  todos: '安排下一步并直接开始专注',
   calendar: '每日打卡、照片与日结',
   rules: '查看并记录行为边界',
   music: '载入固定的专注声音',
   records: '检查事件并修改片段名',
   backup: '导出或恢复本地数据',
+};
+
+const pageLabels: Record<AppTab, string> = {
+  focus: '专注',
+  todos: '待办',
+  calendar: '打卡日历',
+  rules: '规则',
+  music: '音乐',
+  records: '记录',
+  backup: '备份',
 };
 
 const phases: Array<{ key: PhaseKey; label: string }> = [
@@ -112,6 +127,7 @@ export default function App() {
   const [now, setNow] = useState(() => Date.now());
   const [activeTab, setActiveTab] = useState<AppTab>('focus');
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [completeLinkedTodo, setCompleteLinkedTodo] = useState(true);
   const [setupForm, setSetupForm] = useState<SetupForm>(() => ({
     sacredSeat: state.settings.sacredSeat || '书桌清空，台灯开启，手机放到看不见的位置',
     defaultFocusMinutes: state.settings.defaultFocusMinutes,
@@ -188,7 +204,7 @@ export default function App() {
     : formatRemainingTime(state.settings.defaultFocusMinutes * 60_000);
 
   useEffect(() => {
-    const tabLabel = appTabs.find((tab) => tab.key === activeTab)?.label ?? 'Momentum';
+    const tabLabel = pageLabels[activeTab];
     document.title = state.focusSession
       ? `${focusRemaining} · ${state.focusSession.title} — Momentum`
       : `${tabLabel} — Momentum`;
@@ -200,6 +216,9 @@ export default function App() {
   const allowedCount = state.precedents.filter((rule) => rule.decision === 'allowed').length;
   const violationCount = state.precedents.length - allowedCount;
   const latestEvents = state.events.slice(0, 50);
+  const linkedFocusTodo = state.focusSession?.todoId
+    ? state.todos.find((todo) => todo.id === state.focusSession?.todoId)
+    : undefined;
 
   const phase = useMemo<PhaseKey>(() => {
     if (!state.settings.setupComplete) return 'setup';
@@ -297,14 +316,25 @@ export default function App() {
       type: 'startFocus',
       title: focusForm.title,
     });
+    setCompleteLinkedTodo(true);
   }
 
   function completeFocus() {
     dispatch({
       type: 'completeFocus',
       title: state.focusSession?.title ?? focusForm.title,
+      completeTodo: Boolean(state.focusSession?.todoId) && completeLinkedTodo,
     });
     setFocusForm({ title: '' });
+    setCompleteLinkedTodo(true);
+  }
+
+  function startTodoFocus(todo: Todo) {
+    if (!state.settings.setupComplete || state.focusSession) return;
+    dispatch({ type: 'startFocus', title: todo.title, todoId: todo.id });
+    setFocusForm({ title: todo.title });
+    setCompleteLinkedTodo(true);
+    selectTab('focus');
   }
 
   function renameFocusFragment(event: FormEvent<HTMLFormElement>, entry: MomentumEvent) {
@@ -384,6 +414,15 @@ export default function App() {
       icon: tab.icon,
       action: () => selectTab(tab.key),
     })),
+    {
+      id: 'command-page-backup',
+      label: '前往备份',
+      detail: tabDetails.backup,
+      section: '系统',
+      keywords: 'backup import export json local',
+      icon: Database,
+      action: () => selectTab('backup'),
+    },
     ...(state.focusSession
       ? [
           {
@@ -474,6 +513,7 @@ export default function App() {
           <button
             className="command-trigger"
             type="button"
+            aria-label="快捷操作"
             aria-haspopup="dialog"
             aria-expanded={commandPaletteOpen}
             aria-controls="momentum-command-palette"
@@ -613,6 +653,20 @@ export default function App() {
                 </button>
               </form>
 
+              {linkedFocusTodo ? (
+                <label className="linked-todo-option">
+                  <input
+                    type="checkbox"
+                    checked={completeLinkedTodo}
+                    onChange={(event) => setCompleteLinkedTodo(event.target.checked)}
+                  />
+                  <span>
+                    完成专注时同时勾选待办
+                    <small>{linkedFocusTodo.title}</small>
+                  </span>
+                </label>
+              ) : null}
+
               <div className="stage-actions">
                 <button
                   className="soft-button"
@@ -693,6 +747,27 @@ export default function App() {
       </section>
 
       <section
+        id="panel-todos"
+        className="tab-panel"
+        role="tabpanel"
+        aria-labelledby="tab-todos"
+        hidden={activeTab !== 'todos'}
+      >
+        <TodoPage
+          todos={state.todos}
+          todayKey={formatDateKey(now)}
+          canStartFocus={state.settings.setupComplete && !state.focusSession}
+          onAdd={(title, dueDate) => dispatch({ type: 'addTodo', title, dueDate })}
+          onToggle={(id) => dispatch({ type: 'toggleTodo', id })}
+          onUpdate={(id, title, dueDate) =>
+            dispatch({ type: 'updateTodo', id, title, dueDate })
+          }
+          onDelete={(id) => dispatch({ type: 'deleteTodo', id })}
+          onStartFocus={startTodoFocus}
+        />
+      </section>
+
+      <section
         id="panel-calendar"
         className="tab-panel"
         role="tabpanel"
@@ -701,7 +776,10 @@ export default function App() {
       >
         <CheckInCalendar
           dailyLogs={state.dailyLogs}
+          todos={state.todos}
           onUpdate={(date, updates) => dispatch({ type: 'updateDailyLog', date, updates })}
+          onToggleTodo={(id) => dispatch({ type: 'toggleTodo', id })}
+          onOpenTodos={() => selectTab('todos')}
         />
       </section>
 
@@ -903,15 +981,15 @@ export default function App() {
       <section
         id="panel-backup"
         className="tab-panel section-page"
-        role="tabpanel"
-        aria-labelledby="tab-backup"
+        role="region"
+        aria-labelledby="backup-title"
         hidden={activeTab !== 'backup'}
       >
         <div className="page-heading">
           <div>
             <p className="eyebrow">Local data</p>
-            <h1>把数据带走</h1>
-            <p>专注、规则、日历、图片和日结都保存在当前浏览器，也会一起进入备份。</p>
+            <h1 id="backup-title">把数据带走</h1>
+            <p>专注、待办、规则、日历、图片和日结都会一起进入备份。</p>
           </div>
         </div>
 
@@ -934,6 +1012,10 @@ export default function App() {
               <div>
                 <dt>规则</dt>
                 <dd>{state.precedents.length}</dd>
+              </div>
+              <div>
+                <dt>待办</dt>
+                <dd>{state.todos.length}</dd>
               </div>
               <div>
                 <dt>数据指纹</dt>
